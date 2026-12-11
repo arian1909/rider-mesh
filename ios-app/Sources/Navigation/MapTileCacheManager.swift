@@ -106,7 +106,10 @@ final class MapTileCacheManager {
             : "https://a.basemaps.cartocdn.com/light_all/\(z)/\(x)/\(y).png"
         let fallback = "https://tile.openstreetmap.org/\(z)/\(x)/\(y).png"
 
-        let bytes = await fetchBytes(primary) ?? await fetchBytes(fallback)
+        var bytes = await fetchBytes(primary)
+        if bytes == nil {
+            bytes = await fetchBytes(fallback)
+        }
         guard let bytes, let img = UIImage(data: bytes) else { return nil }
         let fileUrl = tileFileURL(style: style, z: z, x: x, y: y)
         try? bytes.write(to: fileUrl, options: .atomic)
