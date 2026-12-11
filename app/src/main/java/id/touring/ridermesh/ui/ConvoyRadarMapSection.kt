@@ -1,12 +1,16 @@
 package id.touring.ridermesh.ui
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Paint
+import android.graphics.Path as AndroidPath
 import android.graphics.Typeface
+import android.view.MotionEvent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +31,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -38,21 +44,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import id.touring.ridermesh.model.ConvoyWaypoint
 import id.touring.ridermesh.model.LocalGpsFix
 import id.touring.ridermesh.model.PeerConnectionState
@@ -67,15 +71,35 @@ import id.touring.ridermesh.ui.i18n.AppStrings
 import id.touring.ridermesh.ui.icons.KonvoxIconKind
 import id.touring.ridermesh.ui.icons.KonvoxVectorIcon
 import id.touring.ridermesh.ui.theme.LocalRiderPalette
-import kotlin.math.PI
-import kotlin.math.atan
+import org.maplibre.android.MapLibre
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.Point
 import kotlin.math.cos
-import kotlin.math.exp
-import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
-import kotlin.math.sinh
+
+private const val STYLE_OPENFREEMAP_BRIGHT = "https://tiles.openfreemap.org/styles/bright"
+private const val STYLE_OPENFREEMAP_DARK = "https://tiles.openfreemap.org/styles/dark"
+
+private const val SRC_KONVOX_MARKERS = "konvox-markers-src"
+private const val SRC_KONVOX_SOS = "konvox-sos-src"
+private const val LYR_KONVOX_SOS_HALO = "konvox-sos-halo"
+private const val LYR_KONVOX_SOS_RING = "konvox-sos-ring"
+private const val LYR_KONVOX_MARKERS = "konvox-markers-layer"
 
 @Composable
 fun ConvoyRadarMapSection(
@@ -85,12 +109,12 @@ fun ConvoyRadarMapSection(
     peers: List<RiderPeer>,
     waypoints: List<ConvoyWaypoint>,
     activeSosAlert: SosAlertEvent?,
-    tileCacheManager: MapTileCacheManager,
-    tileCacheRevision: Int,
+    @Suppress("UNUSED_PARAMETER") tileCacheManager: MapTileCacheManager,
+    @Suppress("UNUSED_PARAMETER") tileCacheRevision: Int,
     isCachingArea: Boolean,
     cacheDone: Int,
     cacheTotal: Int,
-    onTileReady: () -> Unit,
+    @Suppress("UNUSED_PARAMETER") onTileReady: () -> Unit,
     onRequestCacheArea: (lat: Double, lon: Double, isDark: Boolean) -> Unit,
     onDropWaypoint: (WaypointCategory) -> Unit,
     onSendRiderStatus: (RiderStatusType) -> Unit,
@@ -99,7 +123,8 @@ fun ConvoyRadarMapSection(
     val p = LocalRiderPalette.current
     var showCompassRadar by remember { mutableStateOf(false) }
     var followSelf by remember { mutableStateOf(true) }
-    var zoom by remember { mutableIntStateOf(14) }
+    var zoomLevel by remember { mutableDoubleStateOf(15.0) }
+    var fitAllTick by remember { mutableIntStateOf(0) }
     var manualLat by remember { mutableDoubleStateOf(localFix?.latitude ?: -6.2088) }
     var manualLon by remember { mutableDoubleStateOf(localFix?.longitude ?: 106.8456) }
 
@@ -107,7 +132,7 @@ fun ConvoyRadarMapSection(
     val centerLon = if (followSelf && localFix != null) localFix.longitude else manualLon
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // 1. Map / Compass Switcher + Zoom & Offline Cache Controls
+        // 1. Map / Compass Switcher + MapLibre Vector Viewport + Offline Cache Controls
         Card(
             colors = CardDefaults.cardColors(containerColor = p.cardSurface),
             shape = RoundedCornerShape(20.dp),
@@ -138,11 +163,10 @@ fun ConvoyRadarMapSection(
                     )
                 }
 
-                // Viewport Canvas
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(330.dp)
+                        .height(340.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(if (p.isDark) Color(0xFF0E1117) else Color(0xFFDCE1EA))
                 ) {
@@ -160,35 +184,29 @@ fun ConvoyRadarMapSection(
                             gridColor = p.cardBorder
                         )
                     } else {
-                        SlippyTacticalMapCanvas(
+                        MapLibreVectorMapView(
                             centerLat = centerLat,
                             centerLon = centerLon,
-                            zoom = zoom,
+                            zoomLevel = zoomLevel,
+                            followSelf = followSelf,
+                            fitAllTick = fitAllTick,
+                            isDark = p.isDark,
                             riderName = riderName,
                             localFix = localFix,
                             peers = peers,
                             waypoints = waypoints,
                             activeSos = activeSosAlert,
-                            isDark = p.isDark,
-                            tileCacheManager = tileCacheManager,
-                            tileCacheRevision = tileCacheRevision,
-                            onTileReady = onTileReady,
-                            onPanDelta = { dxPx, dyPx ->
-                                followSelf = false
-                                val n = (1 shl zoom) * GeoMath.TILE_SIZE_PX
-                                val (cx, cy) = GeoMath.latLonToWorldPixel(manualLat, manualLon, zoom)
-                                val nextX = (cx - dxPx).coerceIn(0.0, n - 1.0)
-                                val nextY = (cy - dyPx).coerceIn(0.0, n - 1.0)
-                                manualLon = (nextX / n) * 360.0 - 180.0
-                                val latRad = atan(sinh(PI * (1.0 - 2.0 * nextY / n)))
-                                manualLat = Math.toDegrees(latRad)
-                            },
                             liveColor = p.liveTactical,
                             silverColor = p.accentSilver,
                             amberColor = p.amberTactical,
                             dangerColor = p.dangerTactical,
-                            gridColor = p.cardBorder,
-                            textColor = p.textPrimary
+                            textColor = p.textPrimary,
+                            onUserGestureUnfollow = { lat, lon, z ->
+                                followSelf = false
+                                manualLat = lat
+                                manualLon = lon
+                                zoomLevel = z
+                            }
                         )
                     }
 
@@ -197,7 +215,7 @@ fun ConvoyRadarMapSection(
                         modifier = Modifier
                             .align(Alignment.TopStart)
                             .padding(8.dp),
-                        color = p.bgCanvas.copy(alpha = 0.86f),
+                        color = p.bgCanvas.copy(alpha = 0.88f),
                         shape = RoundedCornerShape(9.dp),
                         border = BorderStroke(1.dp, p.cardBorder)
                     ) {
@@ -215,7 +233,7 @@ fun ConvoyRadarMapSection(
                         )
                     }
 
-                    // Bottom-right Zoom controls in map mode
+                    // Bottom-right Zoom controls in vector map mode
                     if (!showCompassRadar) {
                         Column(
                             modifier = Modifier
@@ -223,8 +241,8 @@ fun ConvoyRadarMapSection(
                                 .padding(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            SmallMapBtn("+") { zoom = (zoom + 1).coerceAtMost(17) }
-                            SmallMapBtn("-") { zoom = (zoom - 1).coerceAtLeast(10) }
+                            SmallMapBtn("+") { zoomLevel = (zoomLevel + 1.0).coerceAtMost(18.5) }
+                            SmallMapBtn("-") { zoomLevel = (zoomLevel - 1.0).coerceAtLeast(5.0) }
                         }
                     }
                 }
@@ -256,16 +274,8 @@ fun ConvoyRadarMapSection(
                     }
                     OutlinedButton(
                         onClick = {
-                            val coords = buildList {
-                                localFix?.let { add(it.latitude to it.longitude) }
-                                peers.forEach { if (it.latitude != null && it.longitude != null) add(it.latitude to it.longitude) }
-                            }
-                            if (coords.isNotEmpty()) {
-                                followSelf = false
-                                manualLat = coords.map { it.first }.average()
-                                manualLon = coords.map { it.second }.average()
-                                zoom = 13
-                            }
+                            followSelf = false
+                            fitAllTick++
                         },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(11.dp),
@@ -437,6 +447,327 @@ fun ConvoyRadarMapSection(
 }
 
 @Composable
+private fun MapLibreVectorMapView(
+    centerLat: Double,
+    centerLon: Double,
+    zoomLevel: Double,
+    followSelf: Boolean,
+    fitAllTick: Int,
+    isDark: Boolean,
+    riderName: String,
+    localFix: LocalGpsFix?,
+    peers: List<RiderPeer>,
+    waypoints: List<ConvoyWaypoint>,
+    activeSos: SosAlertEvent?,
+    liveColor: Color,
+    silverColor: Color,
+    amberColor: Color,
+    dangerColor: Color,
+    textColor: Color,
+    onUserGestureUnfollow: (Double, Double, Double) -> Unit
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val styleUrl = if (isDark) STYLE_OPENFREEMAP_DARK else STYLE_OPENFREEMAP_BRIGHT
+
+    remember(context) { MapLibre.getInstance(context.applicationContext) }
+    val mapView = remember {
+        MapView(context).apply {
+            onCreate(null)
+            setOnTouchListener { view, ev ->
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_POINTER_DOWN ->
+                        view.parent?.requestDisallowInterceptTouchEvent(true)
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                        view.parent?.requestDisallowInterceptTouchEvent(false)
+                }
+                false
+            }
+        }
+    }
+    var mapInstance by remember { mutableStateOf<MapLibreMap?>(null) }
+    var loadedStyle by remember { mutableStateOf<Style?>(null) }
+
+    DisposableEffect(lifecycleOwner, mapView) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> mapView.onStart()
+                Lifecycle.Event.ON_RESUME -> mapView.onResume()
+                Lifecycle.Event.ON_PAUSE -> mapView.onPause()
+                Lifecycle.Event.ON_STOP -> mapView.onStop()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            mapView.onPause()
+            mapView.onStop()
+            mapView.onDestroy()
+        }
+    }
+
+    LaunchedEffect(mapView) {
+        mapView.getMapAsync { map ->
+            mapInstance = map
+            map.uiSettings.apply {
+                isCompassEnabled = false
+                isLogoEnabled = false
+                isAttributionEnabled = false
+                isRotateGesturesEnabled = true
+                isTiltGesturesEnabled = true
+            }
+            map.addOnCameraMoveStartedListener { reason ->
+                if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
+                    val cam = map.cameraPosition
+                    cam.target?.let { tgt ->
+                        onUserGestureUnfollow(tgt.latitude, tgt.longitude, cam.zoom)
+                    }
+                }
+            }
+            map.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(centerLat, centerLon), zoomLevel))
+        }
+    }
+
+    LaunchedEffect(mapInstance, styleUrl) {
+        val map = mapInstance ?: return@LaunchedEffect
+        loadedStyle = null
+        map.setStyle(styleUrl) { style ->
+            installKonvoxVectorLayers(
+                style = style,
+                isDark = isDark,
+                liveColor = liveColor,
+                silverColor = silverColor,
+                amberColor = amberColor,
+                dangerColor = dangerColor,
+                textColor = textColor
+            )
+            loadedStyle = style
+        }
+    }
+
+    LaunchedEffect(loadedStyle, riderName, localFix, peers, waypoints, activeSos) {
+        val style = loadedStyle ?: return@LaunchedEffect
+        val markerSource = style.getSourceAs<GeoJsonSource>(SRC_KONVOX_MARKERS)
+        val sosSource = style.getSourceAs<GeoJsonSource>(SRC_KONVOX_SOS)
+
+        val features = mutableListOf<Feature>()
+        waypoints.forEach { wp ->
+            val iconId = if (wp.category.isHazard) "konvox_hazard" else "konvox_regroup"
+            features += Feature.fromGeometry(Point.fromLngLat(wp.longitude, wp.latitude)).apply {
+                addStringProperty("icon", iconId)
+                addNumberProperty("heading", 0.0)
+                addStringProperty("label", wp.category.labelNameShort())
+            }
+        }
+
+        peers.forEach { peer ->
+            val lat = peer.latitude ?: return@forEach
+            val lon = peer.longitude ?: return@forEach
+            val iconId = when (peer.connectionState) {
+                PeerConnectionState.DIRECT_1_HOP,
+                PeerConnectionState.RELAYED_MULTI_HOP -> "konvox_peer_mesh"
+                PeerConnectionState.INTERNET_RELAY_ONLY -> "konvox_peer_relay"
+                PeerConnectionState.OUT_OF_RANGE_WAITING -> "konvox_peer_frozen"
+            }
+            val label = if (peer.isLastSeenPinFrozen) {
+                "${peer.displayName} (Last)"
+            } else {
+                "${peer.displayName} • ${peer.speedKmh.roundToInt()} km/h"
+            }
+            features += Feature.fromGeometry(Point.fromLngLat(lon, lat)).apply {
+                addStringProperty("icon", iconId)
+                addNumberProperty("heading", peer.headingDeg.toDouble())
+                addStringProperty("label", label)
+            }
+        }
+
+        localFix?.let { fix ->
+            features += Feature.fromGeometry(Point.fromLngLat(fix.longitude, fix.latitude)).apply {
+                addStringProperty("icon", "konvox_self")
+                addNumberProperty("heading", fix.headingDeg.toDouble())
+                addStringProperty("label", riderName)
+            }
+        }
+        markerSource?.setGeoJson(FeatureCollection.fromFeatures(features))
+
+        val sosFeatures = if (activeSos != null && activeSos.state != SosStateType.CANCELLED_OK) {
+            listOf(
+                Feature.fromGeometry(Point.fromLngLat(activeSos.longitude, activeSos.latitude)).apply {
+                    addStringProperty("label", "SOS: ${activeSos.senderName}")
+                }
+            )
+        } else {
+            emptyList()
+        }
+        sosSource?.setGeoJson(FeatureCollection.fromFeatures(sosFeatures))
+    }
+
+    LaunchedEffect(mapInstance, followSelf, localFix, zoomLevel) {
+        val map = mapInstance ?: return@LaunchedEffect
+        val tgt = if (followSelf && localFix != null) {
+            LatLng(localFix.latitude, localFix.longitude)
+        } else {
+            map.cameraPosition.target ?: LatLng(centerLat, centerLon)
+        }
+        map.animateCamera(CameraUpdateFactory.newLatLngZoom(tgt, zoomLevel), 320)
+    }
+
+    LaunchedEffect(fitAllTick) {
+        if (fitAllTick <= 0) return@LaunchedEffect
+        val map = mapInstance ?: return@LaunchedEffect
+        val pts = buildList {
+            localFix?.let { add(LatLng(it.latitude, it.longitude)) }
+            peers.forEach { p ->
+                if (p.latitude != null && p.longitude != null) {
+                    add(LatLng(p.latitude, p.longitude))
+                }
+            }
+            waypoints.forEach { add(LatLng(it.latitude, it.longitude)) }
+        }
+        if (pts.size >= 2) {
+            val bounds = LatLngBounds.Builder().includes(pts).build()
+            map.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, 72), 450)
+        } else if (pts.size == 1) {
+            map.animateCamera(CameraUpdateFactory.newLatLngZoom(pts.first(), 15.0), 400)
+        }
+    }
+
+    AndroidView(
+        factory = { mapView },
+        modifier = Modifier.fillMaxSize()
+    )
+}
+
+private fun installKonvoxVectorLayers(
+    style: Style,
+    isDark: Boolean,
+    liveColor: Color,
+    silverColor: Color,
+    amberColor: Color,
+    dangerColor: Color,
+    textColor: Color
+) {
+    style.addImage("konvox_self", buildChevronBitmap(Color(0xFFEDF1F7).toArgb(), Color(0xFF0A0B0E).toArgb(), sizePx = 76))
+    style.addImage("konvox_peer_mesh", buildChevronBitmap(liveColor.toArgb(), Color(0xFF0A0B0E).toArgb(), sizePx = 68))
+    style.addImage("konvox_peer_relay", buildChevronBitmap(silverColor.toArgb(), Color(0xFF0A0B0E).toArgb(), sizePx = 68))
+    style.addImage("konvox_peer_frozen", buildChevronBitmap(amberColor.toArgb(), Color(0xFF0A0B0E).toArgb(), sizePx = 68))
+    style.addImage("konvox_hazard", buildHazardBitmap(amberColor.toArgb(), Color(0xFF0A0B0E).toArgb(), sizePx = 60))
+    style.addImage("konvox_regroup", buildRegroupBitmap(silverColor.toArgb(), Color(0xFF0A0B0E).toArgb(), sizePx = 60))
+
+    if (style.getSource(SRC_KONVOX_SOS) == null) {
+        style.addSource(GeoJsonSource(SRC_KONVOX_SOS))
+    }
+    if (style.getSource(SRC_KONVOX_MARKERS) == null) {
+        style.addSource(GeoJsonSource(SRC_KONVOX_MARKERS))
+    }
+
+    if (style.getLayer(LYR_KONVOX_SOS_HALO) == null) {
+        style.addLayer(
+            CircleLayer(LYR_KONVOX_SOS_HALO, SRC_KONVOX_SOS).withProperties(
+                PropertyFactory.circleRadius(24f),
+                PropertyFactory.circleColor(dangerColor.toArgb()),
+                PropertyFactory.circleStrokeWidth(2.5f),
+                PropertyFactory.circleStrokeColor(Color.White.toArgb())
+            )
+        )
+    }
+    if (style.getLayer(LYR_KONVOX_SOS_RING) == null) {
+        style.addLayer(
+            SymbolLayer(LYR_KONVOX_SOS_RING, SRC_KONVOX_SOS).withProperties(
+                PropertyFactory.textField(Expression.get("label")),
+                PropertyFactory.textFont(arrayOf("Noto Sans Bold")),
+                PropertyFactory.textSize(12f),
+                PropertyFactory.textColor(Color.White.toArgb()),
+                PropertyFactory.textHaloColor(dangerColor.toArgb()),
+                PropertyFactory.textHaloWidth(2f),
+                PropertyFactory.textOffset(arrayOf(0f, -2.1f)),
+                PropertyFactory.textAllowOverlap(true)
+            )
+        )
+    }
+    if (style.getLayer(LYR_KONVOX_MARKERS) == null) {
+        val haloColor = if (isDark) 0xFF0D1016.toInt() else 0xFFFFFFFF.toInt()
+        style.addLayer(
+            SymbolLayer(LYR_KONVOX_MARKERS, SRC_KONVOX_MARKERS).withProperties(
+                PropertyFactory.iconImage(Expression.get("icon")),
+                PropertyFactory.iconRotate(Expression.get("heading")),
+                PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
+                PropertyFactory.iconAllowOverlap(true),
+                PropertyFactory.iconIgnorePlacement(true),
+                PropertyFactory.iconSize(0.55f),
+                PropertyFactory.textField(Expression.get("label")),
+                PropertyFactory.textFont(arrayOf("Noto Sans Bold")),
+                PropertyFactory.textSize(11.5f),
+                PropertyFactory.textColor(textColor.toArgb()),
+                PropertyFactory.textHaloColor(haloColor),
+                PropertyFactory.textHaloWidth(1.8f),
+                PropertyFactory.textOffset(arrayOf(0f, 1.85f)),
+                PropertyFactory.textAllowOverlap(false)
+            )
+        )
+    }
+}
+
+private fun buildChevronBitmap(fillArgb: Int, strokeArgb: Int, sizePx: Int): Bitmap {
+    val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+    val c = AndroidCanvas(bmp)
+    val cx = sizePx / 2f
+    val cy = sizePx / 2f
+    val s = sizePx * 0.38f
+
+    val path = AndroidPath().apply {
+        moveTo(cx, cy - s)
+        lineTo(cx + s * 0.78f, cy + s * 0.85f)
+        lineTo(cx, cy + s * 0.42f)
+        lineTo(cx - s * 0.78f, cy + s * 0.85f)
+        close()
+    }
+    val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = fillArgb
+        style = Paint.Style.FILL
+    }
+    val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = strokeArgb
+        style = Paint.Style.STROKE
+        strokeWidth = sizePx * 0.08f
+        strokeJoin = Paint.Join.ROUND
+    }
+    c.drawPath(path, fill)
+    c.drawPath(path, stroke)
+    return bmp
+}
+
+private fun buildHazardBitmap(fillArgb: Int, strokeArgb: Int, sizePx: Int): Bitmap {
+    val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+    val c = AndroidCanvas(bmp)
+    val cx = sizePx / 2f
+    val r = sizePx * 0.38f
+    val path = AndroidPath().apply {
+        moveTo(cx, cx - r)
+        lineTo(cx + r * 0.92f, cx + r * 0.78f)
+        lineTo(cx - r * 0.92f, cx + r * 0.78f)
+        close()
+    }
+    val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fillArgb; style = Paint.Style.FILL }
+    val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = strokeArgb; style = Paint.Style.STROKE; strokeWidth = sizePx * 0.08f }
+    c.drawPath(path, fill)
+    c.drawPath(path, stroke)
+    return bmp
+}
+
+private fun buildRegroupBitmap(fillArgb: Int, strokeArgb: Int, sizePx: Int): Bitmap {
+    val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+    val c = AndroidCanvas(bmp)
+    val cx = sizePx / 2f
+    val r = sizePx * 0.32f
+    c.drawCircle(cx, cx, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fillArgb; style = Paint.Style.FILL })
+    c.drawCircle(cx, cx, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = strokeArgb; style = Paint.Style.STROKE; strokeWidth = sizePx * 0.07f })
+    c.drawCircle(cx, cx, r * 0.42f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); style = Paint.Style.FILL })
+    return bmp
+}
+
+@Composable
 private fun ModeTogglePill(
     modifier: Modifier = Modifier,
     icon: KonvoxIconKind,
@@ -467,10 +798,9 @@ private fun ModeTogglePill(
             Text(
                 text = label,
                 color = if (selected) p.heroOnAccent else p.textSecondary,
-                fontWeight = FontWeight.ExtraBold,
+                fontWeight = FontWeight.Bold,
                 fontSize = 11.5.sp,
-                maxLines = 1,
-                softWrap = false
+                maxLines = 1
             )
         }
     }
@@ -534,184 +864,6 @@ private fun TacticalPinButton(
 }
 
 @Composable
-private fun SlippyTacticalMapCanvas(
-    centerLat: Double,
-    centerLon: Double,
-    zoom: Int,
-    riderName: String,
-    localFix: LocalGpsFix?,
-    peers: List<RiderPeer>,
-    waypoints: List<ConvoyWaypoint>,
-    activeSos: SosAlertEvent?,
-    isDark: Boolean,
-    tileCacheManager: MapTileCacheManager,
-    tileCacheRevision: Int,
-    onTileReady: () -> Unit,
-    onPanDelta: (Float, Float) -> Unit,
-    liveColor: Color,
-    silverColor: Color,
-    amberColor: Color,
-    dangerColor: Color,
-    gridColor: Color,
-    textColor: Color
-) {
-    val labelPaint = remember(textColor) {
-        Paint().apply {
-            isAntiAlias = true
-            color = textColor.toArgb()
-            textSize = 27f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
-        }
-    }
-
-    val tileColorFilter = remember(isDark) {
-        if (isDark) {
-            val r = -0.88f * 0.299f
-            val g = -0.88f * 0.587f
-            val b = -0.88f * 0.114f
-            ColorFilter.colorMatrix(
-                ColorMatrix(
-                    floatArrayOf(
-                        r, g, b, 0f, 242f,
-                        r, g, b, 0f, 245f,
-                        r, g, b, 0f, 250f,
-                        0f, 0f, 0f, 1f, 0f
-                    )
-                )
-            )
-        } else {
-            val m = ColorMatrix().apply { setToSaturation(0.78f) }
-            ColorFilter.colorMatrix(m)
-        }
-    }
-
-    Canvas(
-        modifier = Modifier
-            .fillMaxSize()
-            .pointerInput(zoom) {
-                detectDragGestures { change, dragAmount ->
-                    change.consume()
-                    onPanDelta(dragAmount.x, dragAmount.y)
-                }
-            }
-    ) {
-        // Trigger recomposition on newly fetched tiles
-        @Suppress("UNUSED_EXPRESSION")
-        tileCacheRevision
-
-        val w = size.width
-        val h = size.height
-        val (centerWorldX, centerWorldY) = GeoMath.latLonToWorldPixel(centerLat, centerLon, zoom)
-        val tileCountAxis = 1 shl zoom
-
-        // 1. Tactical Silverstone grid fallback under tiles
-        val step = 52f
-        var gx = 0f
-        while (gx < w) {
-            drawLine(gridColor.copy(alpha = 0.25f), Offset(gx, 0f), Offset(gx, h), strokeWidth = 1f)
-            gx += step
-        }
-        var gy = 0f
-        while (gy < h) {
-            drawLine(gridColor.copy(alpha = 0.25f), Offset(0f, gy), Offset(w, gy), strokeWidth = 1f)
-            gy += step
-        }
-
-        // 2. Draw visible Slippy Map Tiles
-        val minTileX = floor((centerWorldX - w / 2.0) / GeoMath.TILE_SIZE_PX).toInt()
-        val maxTileX = floor((centerWorldX + w / 2.0) / GeoMath.TILE_SIZE_PX).toInt()
-        val minTileY = floor((centerWorldY - h / 2.0) / GeoMath.TILE_SIZE_PX).toInt().coerceAtLeast(0)
-        val maxTileY = floor((centerWorldY + h / 2.0) / GeoMath.TILE_SIZE_PX).toInt().coerceAtMost(tileCountAxis - 1)
-
-        for (tx in minTileX..maxTileX) {
-            val wrappedX = ((tx % tileCountAxis) + tileCountAxis) % tileCountAxis
-            for (ty in minTileY..maxTileY) {
-                val bmp = tileCacheManager.getTileOrFetch(zoom, wrappedX, ty, isDark, onTileReady)
-                if (bmp != null) {
-                    val left = (tx * GeoMath.TILE_SIZE_PX - centerWorldX + w / 2.0).roundToInt()
-                    val top = (ty * GeoMath.TILE_SIZE_PX - centerWorldY + h / 2.0).roundToInt()
-                    drawImage(
-                        image = bmp.asImageBitmap(),
-                        dstOffset = IntOffset(left, top),
-                        dstSize = IntSize(GeoMath.TILE_SIZE_PX.toInt() + 1, GeoMath.TILE_SIZE_PX.toInt() + 1),
-                        colorFilter = tileColorFilter
-                    )
-                }
-            }
-        }
-
-        fun toScreen(lat: Double, lon: Double): Offset {
-            val (px, py) = GeoMath.latLonToWorldPixel(lat, lon, zoom)
-            return Offset((px - centerWorldX + w / 2.0).toFloat(), (py - centerWorldY + h / 2.0).toFloat())
-        }
-
-        // 3. Draw Waypoints (Hazards + Regroup Point)
-        for (wp in waypoints) {
-            val pt = toScreen(wp.latitude, wp.longitude)
-            val wpColor = if (wp.category.isHazard) amberColor else silverColor
-            if (wp.category.isHazard) {
-                val tri = Path().apply {
-                    moveTo(pt.x, pt.y - 16f)
-                    lineTo(pt.x + 14f, pt.y + 11f)
-                    lineTo(pt.x - 14f, pt.y + 11f)
-                    close()
-                }
-                drawPath(tri, color = wpColor)
-            } else {
-                drawCircle(wpColor, radius = 14f, center = pt)
-                drawCircle(Color.White, radius = 5f, center = pt)
-            }
-            drawContext.canvas.nativeCanvas.drawText(wp.category.labelNameShort(), pt.x, pt.y + 34f, labelPaint)
-        }
-
-        // 4. Draw Remote Peers & Last-Seen Frozen Pins
-        for (peer in peers) {
-            val lat = peer.latitude ?: continue
-            val lon = peer.longitude ?: continue
-            val pt = toScreen(lat, lon)
-            val markerColor = when (peer.connectionState) {
-                PeerConnectionState.DIRECT_1_HOP,
-                PeerConnectionState.RELAYED_MULTI_HOP -> liveColor
-                PeerConnectionState.INTERNET_RELAY_ONLY -> silverColor
-                PeerConnectionState.OUT_OF_RANGE_WAITING -> amberColor
-            }
-            if (peer.isLastSeenPinFrozen) {
-                drawCircle(
-                    color = amberColor,
-                    radius = 22f,
-                    center = pt,
-                    style = Stroke(width = 3f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f)))
-                )
-            }
-            drawDirectionalChevron(pt, peer.headingDeg.toDouble(), markerColor, scale = 1.0f)
-            val tag = if (peer.isLastSeenPinFrozen) {
-                "${peer.displayName} (Last)"
-            } else {
-                "${peer.displayName} • ${peer.speedKmh.roundToInt()} km/h"
-            }
-            drawContext.canvas.nativeCanvas.drawText(tag, pt.x, pt.y + 38f, labelPaint)
-        }
-
-        // 5. Active SOS Crash Marker
-        if (activeSos != null && activeSos.state != SosStateType.CANCELLED_OK) {
-            val pt = toScreen(activeSos.latitude, activeSos.longitude)
-            drawCircle(dangerColor.copy(alpha = 0.25f), radius = 44f, center = pt)
-            drawCircle(dangerColor, radius = 22f, center = pt, style = Stroke(4f))
-            drawContext.canvas.nativeCanvas.drawText("SOS: ${activeSos.senderName}", pt.x, pt.y - 30f, labelPaint)
-        }
-
-        // 6. Self Position Chevron
-        localFix?.let { fix ->
-            val pt = toScreen(fix.latitude, fix.longitude)
-            drawCircle(Color.White.copy(alpha = 0.22f), radius = 26f, center = pt)
-            drawDirectionalChevron(pt, fix.headingDeg.toDouble(), Color(0xFFEDF1F7), scale = 1.18f)
-            drawContext.canvas.nativeCanvas.drawText(riderName, pt.x, pt.y + 40f, labelPaint)
-        }
-    }
-}
-
-@Composable
 private fun MinimalistCompassCanvas(
     localFix: LocalGpsFix?,
     peers: List<RiderPeer>,
@@ -734,27 +886,6 @@ private fun MinimalistCompassCanvas(
         }
     }
 
-    val tileColorFilter = remember(isDark) {
-        if (isDark) {
-            val r = -0.88f * 0.299f
-            val g = -0.88f * 0.587f
-            val b = -0.88f * 0.114f
-            ColorFilter.colorMatrix(
-                ColorMatrix(
-                    floatArrayOf(
-                        r, g, b, 0f, 242f,
-                        r, g, b, 0f, 245f,
-                        r, g, b, 0f, 250f,
-                        0f, 0f, 0f, 1f, 0f
-                    )
-                )
-            )
-        } else {
-            val m = ColorMatrix().apply { setToSaturation(0.78f) }
-            ColorFilter.colorMatrix(m)
-        }
-    }
-
     Canvas(modifier = Modifier.fillMaxSize()) {
         val cx = size.width / 2f
         val cy = size.height / 2f
@@ -771,16 +902,13 @@ private fun MinimalistCompassCanvas(
         drawLine(gridColor.copy(alpha = 0.45f), Offset(cx - maxRadius, cy), Offset(cx + maxRadius, cy), strokeWidth = 1f)
         drawLine(gridColor.copy(alpha = 0.45f), Offset(cx, cy - maxRadius), Offset(cx, cy + maxRadius), strokeWidth = 1f)
 
-        // Cardinal labels
         drawContext.canvas.nativeCanvas.drawText("N", cx, cy - maxRadius - 12f, labelPaint)
         drawContext.canvas.nativeCanvas.drawText("S", cx, cy + maxRadius + 28f, labelPaint)
 
-        // Self dot at center
         drawDirectionalChevron(Offset(cx, cy), localFix?.headingDeg?.toDouble() ?: 0.0, Color(0xFFEDF1F7), scale = 1.15f)
 
         if (localFix == null) return@Canvas
 
-        // Dynamically scale outer ring to farthest known object (min 300m)
         var maxDist = 300.0
         peers.forEach { p ->
             if (p.latitude != null && p.longitude != null) {

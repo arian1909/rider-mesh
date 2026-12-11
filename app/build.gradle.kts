@@ -82,6 +82,9 @@ dependencies {
     // Offline QR Code Generator for 1-Second Convoy Pairing
     implementation(libs.zxing.core)
 
+    // Native Vector Map Engine (OpenFreeMap 60fps Vector Tiles, zero API key)
+    implementation(libs.maplibre.android)
+
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
 }

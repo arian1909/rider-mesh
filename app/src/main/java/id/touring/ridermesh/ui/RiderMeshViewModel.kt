@@ -42,6 +42,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.maplibre.android.MapLibre
+import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.offline.OfflineManager
+import org.maplibre.android.offline.OfflineRegion
+import org.maplibre.android.offline.OfflineRegionError
+import org.maplibre.android.offline.OfflineRegionStatus
+import org.maplibre.android.offline.OfflineTilePyramidRegionDefinition
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.random.Random
 
@@ -473,19 +480,67 @@ class RiderMeshViewModel(application: Application) : AndroidViewModel(applicatio
     fun prefetchMapArea(lat: Double, lon: Double, isDark: Boolean) {
         if (_isCachingArea.value) return
         _isCachingArea.value = true
-        tileCacheManager.prefetchAreaAround(
-            latitude = lat,
-            longitude = lon,
-            isDark = isDark,
-            onProgress = { done, total ->
-                _cacheDone.value = done
-                _cacheTotal.value = total
-            },
-            onFinished = {
+        _cacheDone.value = 0
+        _cacheTotal.value = 100
+
+        viewModelScope.launch(Dispatchers.Main) {
+            try {
+                MapLibre.getInstance(appContext)
+                val styleUrl = if (isDark) {
+                    "https://tiles.openfreemap.org/styles/dark"
+                } else {
+                    "https://tiles.openfreemap.org/styles/bright"
+                }
+                val bounds = LatLngBounds.from(
+                    (lat + 0.045).coerceAtMost(85.0),
+                    lon + 0.045,
+                    (lat - 0.045).coerceAtLeast(-85.0),
+                    lon - 0.045
+                )
+                val density = appContext.resources.displayMetrics.density
+                val definition = OfflineTilePyramidRegionDefinition(styleUrl, bounds, 11.0, 14.0, density)
+                val manager = OfflineManager.getInstance(appContext)
+                manager.setOfflineMapboxTileCountLimit(20_000L)
+                manager.createOfflineRegion(
+                    definition,
+                    "konvox_corridor".toByteArray(Charsets.UTF_8),
+                    object : OfflineManager.CreateOfflineRegionCallback {
+                        override fun onCreate(offlineRegion: OfflineRegion) {
+                            offlineRegion.setObserver(object : OfflineRegion.OfflineRegionObserver {
+                                override fun onStatusChanged(status: OfflineRegionStatus) {
+                                    val req = status.requiredResourceCount.toInt().coerceAtLeast(1)
+                                    val done = status.completedResourceCount.toInt().coerceAtMost(req)
+                                    _cacheDone.value = done
+                                    _cacheTotal.value = req
+                                    if (status.isComplete) {
+                                        offlineRegion.setDownloadState(OfflineRegion.STATE_INACTIVE)
+                                        _isCachingArea.value = false
+                                        notifyTileReady()
+                                    }
+                                }
+
+                                override fun onError(error: OfflineRegionError) {
+                                    offlineRegion.setDownloadState(OfflineRegion.STATE_INACTIVE)
+                                    _isCachingArea.value = false
+                                }
+
+                                override fun mapboxTileCountLimitExceeded(limit: Long) {
+                                    offlineRegion.setDownloadState(OfflineRegion.STATE_INACTIVE)
+                                    _isCachingArea.value = false
+                                }
+                            })
+                            offlineRegion.setDownloadState(OfflineRegion.STATE_ACTIVE)
+                        }
+
+                        override fun onError(error: String) {
+                            _isCachingArea.value = false
+                        }
+                    }
+                )
+            } catch (_: Exception) {
                 _isCachingArea.value = false
-                notifyTileReady()
             }
-        )
+        }
     }
 
     fun startPassiveLobbyDiscovery() {
