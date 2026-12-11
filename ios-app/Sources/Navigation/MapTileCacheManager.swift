@@ -1,7 +1,7 @@
 import Foundation
 import UIKit
 
-/// Disk + RAM cached Slippy Tile fetcher (Carto Dark Matter / Positron + OSM fallback).
+/// Disk + RAM cached Slippy Tile fetcher (OpenStreetMap + Esri World Street fallback).
 final class MapTileCacheManager {
     private let cacheRoot: URL
     private let memCache = NSCache<NSString, UIImage>()
@@ -11,13 +11,13 @@ final class MapTileCacheManager {
     init() {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
-        self.cacheRoot = base.appendingPathComponent("map_tiles_v2", isDirectory: true)
+        self.cacheRoot = base.appendingPathComponent("map_tiles_v3", isDirectory: true)
         try? FileManager.default.createDirectory(at: cacheRoot, withIntermediateDirectories: true)
         memCache.countLimit = 96
     }
 
     func getTileOrFetch(zoom: Int, x: Int, y: Int, isDark: Bool, onTileReady: @escaping () -> Void) -> UIImage? {
-        let style = isDark ? "dark" : "light"
+        let style = "osm"
         let key = "\(style)/\(zoom)/\(x)_\(y)" as NSString
         if let cached = memCache.object(forKey: key) {
             return cached
@@ -61,7 +61,7 @@ final class MapTileCacheManager {
     ) {
         Task { [weak self] in
             guard let self else { return }
-            let style = isDark ? "dark" : "light"
+            let style = "osm"
             var coords: [(Int, Int, Int)] = []
             for (z, radius) in [(12, 1), (13, 1), (14, 2)] {
                 let (cx, cy) = GeoMath.tileXY(lat: latitude, lon: longitude, zoom: z)
@@ -101,10 +101,8 @@ final class MapTileCacheManager {
     }
 
     private func downloadAndCache(style: String, z: Int, x: Int, y: Int, isDark: Bool) async -> UIImage? {
-        let primary = isDark
-            ? "https://a.basemaps.cartocdn.com/dark_all/\(z)/\(x)/\(y).png"
-            : "https://a.basemaps.cartocdn.com/light_all/\(z)/\(x)/\(y).png"
-        let fallback = "https://tile.openstreetmap.org/\(z)/\(x)/\(y).png"
+        let primary = "https://tile.openstreetmap.org/\(z)/\(x)/\(y).png"
+        let fallback = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/\(z)/\(y)/\(x)"
 
         var bytes = await fetchBytes(primary)
         if bytes == nil {
@@ -119,7 +117,7 @@ final class MapTileCacheManager {
     private func fetchBytes(_ urlStr: String) async -> Data? {
         guard let url = URL(string: urlStr) else { return nil }
         var req = URLRequest(url: url, timeoutInterval: 5)
-        req.setValue("KONVOX-Touring/2.0 (ZeroServer-Hybrid)", forHTTPHeaderField: "User-Agent")
+        req.setValue("KONVOX-Touring/2.0 (https://github.com/arian1909/rider-mesh)", forHTTPHeaderField: "User-Agent")
         do {
             let (data, resp) = try await URLSession.shared.data(for: req)
             guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode), !data.isEmpty else {

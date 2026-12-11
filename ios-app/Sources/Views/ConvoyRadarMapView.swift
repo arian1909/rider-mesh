@@ -276,13 +276,23 @@ struct ConvoyRadarMapView: View {
             let minTY = max(0, Int(floor((centerWY - h / 2.0) / GeoMath.tileSizePx)))
             let maxTY = min(axisCount - 1, Int(floor((centerWY + h / 2.0) / GeoMath.tileSizePx)))
 
-            for tx in minTX...maxTX {
-                let wx = ((tx % axisCount) + axisCount) % axisCount
-                for ty in minTY...maxTY {
-                    if let uiImg = viewModel.tileImage(zoom: zoom, x: wx, y: ty, isDark: palette.isDark) {
-                        let left = Double(tx) * GeoMath.tileSizePx - centerWX + w / 2.0
-                        let top = Double(ty) * GeoMath.tileSizePx - centerWY + h / 2.0
-                        ctx.draw(Image(uiImage: uiImg), in: CGRect(x: left, y: top, width: GeoMath.tileSizePx + 1, height: GeoMath.tileSizePx + 1))
+            ctx.drawLayer { layer in
+                if palette.isDark {
+                    layer.addFilter(.saturation(0.15))
+                    layer.addFilter(.colorInvert())
+                    layer.addFilter(.contrast(0.92))
+                    layer.addFilter(.brightness(-0.04))
+                } else {
+                    layer.addFilter(.saturation(0.78))
+                }
+                for tx in minTX...maxTX {
+                    let wx = ((tx % axisCount) + axisCount) % axisCount
+                    for ty in minTY...maxTY {
+                        if let uiImg = viewModel.tileImage(zoom: zoom, x: wx, y: ty, isDark: palette.isDark) {
+                            let left = Double(tx) * GeoMath.tileSizePx - centerWX + w / 2.0
+                            let top = Double(ty) * GeoMath.tileSizePx - centerWY + h / 2.0
+                            layer.draw(Image(uiImage: uiImg), in: CGRect(x: left, y: top, width: GeoMath.tileSizePx + 1, height: GeoMath.tileSizePx + 1))
+                        }
                     }
                 }
             }

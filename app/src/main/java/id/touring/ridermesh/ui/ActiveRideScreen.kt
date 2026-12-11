@@ -201,7 +201,7 @@ fun ActiveRideScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(4.dp))
 
                         Surface(
                             modifier = Modifier
@@ -215,18 +215,18 @@ fun ActiveRideScreen(
                                 text = language.shortLabel,
                                 color = p.textPrimary,
                                 fontWeight = FontWeight.ExtraBold,
-                                fontSize = 12.sp,
+                                fontSize = 11.5.sp,
                                 maxLines = 1,
                                 softWrap = false,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp)
                             )
                         }
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(4.dp))
 
                         IconButton(
                             onClick = onCycleThemeMode,
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(34.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(p.cardElevated)
                         ) {
@@ -235,18 +235,18 @@ fun ActiveRideScreen(
                                 AppThemeMode.LIGHT -> Icons.Rounded.LightMode
                                 AppThemeMode.DARK -> Icons.Rounded.DarkMode
                             }
-                            Icon(themeIcon, contentDescription = null, tint = p.accentSilver, modifier = Modifier.size(19.dp))
+                            Icon(themeIcon, contentDescription = null, tint = p.accentSilver, modifier = Modifier.size(18.dp))
                         }
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(4.dp))
 
                         IconButton(
                             onClick = { showQrModal = true },
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(34.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(p.silverSoftBg)
                         ) {
-                            Icon(Icons.Rounded.QrCode2, contentDescription = strings.inviteQrTitle, tint = p.textPrimary, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Rounded.QrCode2, contentDescription = strings.inviteQrTitle, tint = p.textPrimary, modifier = Modifier.size(19.dp))
                         }
                     }
 

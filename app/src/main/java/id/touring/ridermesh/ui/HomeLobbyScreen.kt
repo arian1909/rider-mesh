@@ -740,7 +740,7 @@ private fun HeroCreateConvoyCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                listOf(strings.chipBikes, strings.chipFullDuplex, strings.chipOffline).forEach { tag ->
+                listOf(strings.chipFullDuplex, strings.tabMapRadar, "Auto Crash SOS", strings.chipOffline).forEach { tag ->
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(9.dp))

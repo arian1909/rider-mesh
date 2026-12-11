@@ -38,6 +38,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
@@ -563,6 +565,27 @@ private fun SlippyTacticalMapCanvas(
         }
     }
 
+    val tileColorFilter = remember(isDark) {
+        if (isDark) {
+            val r = -0.88f * 0.299f
+            val g = -0.88f * 0.587f
+            val b = -0.88f * 0.114f
+            ColorFilter.colorMatrix(
+                ColorMatrix(
+                    floatArrayOf(
+                        r, g, b, 0f, 242f,
+                        r, g, b, 0f, 245f,
+                        r, g, b, 0f, 250f,
+                        0f, 0f, 0f, 1f, 0f
+                    )
+                )
+            )
+        } else {
+            val m = ColorMatrix().apply { setToSaturation(0.78f) }
+            ColorFilter.colorMatrix(m)
+        }
+    }
+
     Canvas(
         modifier = Modifier
             .fillMaxSize()
@@ -611,7 +634,8 @@ private fun SlippyTacticalMapCanvas(
                     drawImage(
                         image = bmp.asImageBitmap(),
                         dstOffset = IntOffset(left, top),
-                        dstSize = IntSize(GeoMath.TILE_SIZE_PX.toInt() + 1, GeoMath.TILE_SIZE_PX.toInt() + 1)
+                        dstSize = IntSize(GeoMath.TILE_SIZE_PX.toInt() + 1, GeoMath.TILE_SIZE_PX.toInt() + 1),
+                        colorFilter = tileColorFilter
                     )
                 }
             }
@@ -707,6 +731,27 @@ private fun MinimalistCompassCanvas(
             textSize = 27f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
+        }
+    }
+
+    val tileColorFilter = remember(isDark) {
+        if (isDark) {
+            val r = -0.88f * 0.299f
+            val g = -0.88f * 0.587f
+            val b = -0.88f * 0.114f
+            ColorFilter.colorMatrix(
+                ColorMatrix(
+                    floatArrayOf(
+                        r, g, b, 0f, 242f,
+                        r, g, b, 0f, 245f,
+                        r, g, b, 0f, 250f,
+                        0f, 0f, 0f, 1f, 0f
+                    )
+                )
+            )
+        } else {
+            val m = ColorMatrix().apply { setToSaturation(0.78f) }
+            ColorFilter.colorMatrix(m)
         }
     }
 

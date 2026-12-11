@@ -276,7 +276,7 @@ struct HomeLobbyView: View {
                 }
 
                 HStack(spacing: 6) {
-                    ForEach([s.chipBikes, s.chipFullDuplex, s.chipOffline], id: \.self) { tag in
+                    ForEach([s.chipFullDuplex, s.tabMapRadar, "Crash SOS"], id: \.self) { tag in
                         Text(tag)
                             .font(.system(size: 10.5, weight: .bold))
                             .foregroundColor(palette.heroOnAccent)
