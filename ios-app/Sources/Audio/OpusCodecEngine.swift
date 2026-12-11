@@ -75,7 +75,7 @@ final class OpusCodecEngine {
         return Data(encodeScratch.prefix(Int(encodedBytes)))
     }
 
-    func pushIncomingFrame(peerNodeId: String, seqNum: Int, opusPayload: Data, nowMs: Int64 = Self.currentTimeMs()) {
+    func pushIncomingFrame(peerNodeId: String, seqNum: Int, opusPayload: Data, nowMs: Int64 = OpusCodecEngine.currentTimeMs()) {
         guard !opusPayload.isEmpty else { return }
         streamsLock.lock()
         defer { streamsLock.unlock() }
@@ -100,7 +100,7 @@ final class OpusCodecEngine {
         }
     }
 
-    func mixNextPlayoutFrame(into outMixedPcm320: inout [Int16], nowMs: Int64 = Self.currentTimeMs()) -> Bool {
+    func mixNextPlayoutFrame(into outMixedPcm320: inout [Int16], nowMs: Int64 = OpusCodecEngine.currentTimeMs()) -> Bool {
         if outMixedPcm320.count != Self.frameSamples {
             outMixedPcm320 = [Int16](repeating: 0, count: Self.frameSamples)
         }
