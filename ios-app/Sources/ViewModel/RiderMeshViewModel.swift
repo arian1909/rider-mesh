@@ -43,7 +43,7 @@ final class RiderMeshViewModel: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
 
     var strings: AppStrings {
-        StringsCatalog.forLanguage(language)
+        AppStrings.forLanguage(language)
     }
 
     init() {
