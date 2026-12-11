@@ -20,110 +20,67 @@ enum KonvoxIconKind {
     case closeX
 }
 
-/// Custom KONVOX hexagonal crest with X/Y dual-read ambigram (KONVOX / KONVOY).
+/// Custom KONVOX mixed-convoy crest badge sourced from the finalized konVOx artwork.
 struct KonvoxBrandMark: View {
     var size: CGFloat = 44
     let palette: RiderPalette
 
     var body: some View {
-        let primaryArm = palette.isDark ? Color(hex: 0xEDF1F7) : Color(hex: 0xF3F6FA)
-        let secondarySpur = palette.isDark ? Color(hex: 0x8C97A8) : Color(hex: 0xAEB7C4)
-        let shieldTop = palette.isDark ? Color(hex: 0x232833) : Color(hex: 0x282E3A)
-        let shieldBottom = palette.isDark ? Color(hex: 0x101319) : Color(hex: 0x12161D)
-        let shieldBorder = palette.isDark ? Color(hex: 0x6B778A) : Color(hex: 0x556072)
+        let shape = RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
+        let border = palette.isDark ? Color(hex: 0x2D3442) : Color(hex: 0x475163)
 
-        Canvas { ctx, sz in
-            let w = sz.width
-            let h = sz.height
-            var hex = Path()
-            hex.move(to: CGPoint(x: w * 0.50, y: h * 0.05))
-            hex.addLine(to: CGPoint(x: w * 0.91, y: h * 0.27))
-            hex.addLine(to: CGPoint(x: w * 0.91, y: h * 0.73))
-            hex.addLine(to: CGPoint(x: w * 0.50, y: h * 0.95))
-            hex.addLine(to: CGPoint(x: w * 0.09, y: h * 0.73))
-            hex.addLine(to: CGPoint(x: w * 0.09, y: h * 0.27))
-            hex.closeSubpath()
-
-            ctx.fill(hex, with: .linearGradient(
-                Gradient(colors: [shieldTop, shieldBottom]),
-                startPoint: .zero,
-                endPoint: CGPoint(x: 0, y: h)
-            ))
-            ctx.stroke(hex, with: .color(shieldBorder), style: StrokeStyle(lineWidth: w * 0.048, lineJoin: .miter))
-
-            let strokeMain = w * 0.105
-            let strokeSpur = w * 0.09
-
-            var yArms = Path()
-            yArms.move(to: CGPoint(x: w * 0.27, y: h * 0.28))
-            yArms.addLine(to: CGPoint(x: w * 0.50, y: h * 0.52))
-            yArms.addLine(to: CGPoint(x: w * 0.73, y: h * 0.28))
-            ctx.stroke(yArms, with: .color(primaryArm), style: StrokeStyle(lineWidth: strokeMain, lineCap: .round, lineJoin: .round))
-
-            var yStem = Path()
-            yStem.move(to: CGPoint(x: w * 0.50, y: h * 0.52))
-            yStem.addLine(to: CGPoint(x: w * 0.50, y: h * 0.80))
-            ctx.stroke(yStem, with: .color(primaryArm.opacity(0.92)), style: StrokeStyle(lineWidth: strokeMain, lineCap: .round))
-
-            var xSpurR = Path()
-            xSpurR.move(to: CGPoint(x: w * 0.58, y: h * 0.59))
-            xSpurR.addLine(to: CGPoint(x: w * 0.73, y: h * 0.76))
-            ctx.stroke(xSpurR, with: .color(secondarySpur), style: StrokeStyle(lineWidth: strokeSpur, lineCap: .round))
-
-            var xSpurL = Path()
-            xSpurL.move(to: CGPoint(x: w * 0.42, y: h * 0.59))
-            xSpurL.addLine(to: CGPoint(x: w * 0.27, y: h * 0.76))
-            ctx.stroke(xSpurL, with: .color(secondarySpur.opacity(0.65)), style: StrokeStyle(lineWidth: strokeSpur * 0.85, lineCap: .round))
-
-            let dotRect = CGRect(x: w * 0.445, y: h * 0.175, width: w * 0.11, height: h * 0.11)
-            ctx.fill(Path(ellipseIn: dotRect), with: .color(palette.liveTactical))
-        }
-        .frame(width: size, height: size)
+        Image("KonvoxConvoyMark")
+            .resizable()
+            .scaledToFill()
+            .frame(width: size, height: size)
+            .clipShape(shape)
+            .overlay(shape.stroke(border, lineWidth: 1))
     }
 }
 
-/// Geometric KONVO + vector X/Y ambigram glyph (reads both KONVOX and KONVOY).
+/// Mixed-case konVO + custom vector y/x diagonal-descender ambigram (reads both konVOx and konVOy).
 struct KonvoxWordmark: View {
     var fontSize: CGFloat = 21
     var color: Color
     var spurColor: Color
 
     var body: some View {
-        let glyphSize = fontSize * 0.88
-        HStack(spacing: 1.5) {
-            Text("KONVO")
-                .font(.system(size: fontSize, weight: .black))
-                .tracking(1.4)
+        let glyphW = fontSize * 0.76
+        let glyphH = fontSize * 1.05
+        HStack(alignment: .firstTextBaseline, spacing: 0.5) {
+            Text("kon")
+                .font(.system(size: fontSize * 0.86, weight: .heavy))
+                .tracking(0.6)
+                .foregroundColor(color)
+
+            Text("VO")
+                .font(.system(size: fontSize * 1.04, weight: .black))
+                .tracking(0.8)
                 .foregroundColor(color)
 
             Canvas { ctx, sz in
                 let w = sz.width
                 let h = sz.height
-                let mainStroke = w * 0.16
-                let spurStroke = w * 0.135
+                let strokeMain = w * 0.20
+                let strokeSpur = w * 0.19
 
-                var yArms = Path()
-                yArms.move(to: CGPoint(x: w * 0.14, y: h * 0.14))
-                yArms.addLine(to: CGPoint(x: w * 0.50, y: h * 0.52))
-                yArms.addLine(to: CGPoint(x: w * 0.86, y: h * 0.14))
-                ctx.stroke(yArms, with: .color(color), style: StrokeStyle(lineWidth: mainStroke, lineCap: .round, lineJoin: .round))
+                var armL = Path()
+                armL.move(to: CGPoint(x: w * 0.10, y: h * 0.22))
+                armL.addLine(to: CGPoint(x: w * 0.49, y: h * 0.64))
+                ctx.stroke(armL, with: .color(color), style: StrokeStyle(lineWidth: strokeMain, lineCap: .butt))
 
-                var stem = Path()
-                stem.move(to: CGPoint(x: w * 0.50, y: h * 0.52))
-                stem.addLine(to: CGPoint(x: w * 0.50, y: h * 0.90))
-                ctx.stroke(stem, with: .color(color), style: StrokeStyle(lineWidth: mainStroke, lineCap: .round))
+                var diagY = Path()
+                diagY.move(to: CGPoint(x: w * 0.88, y: h * 0.22))
+                diagY.addLine(to: CGPoint(x: w * 0.20, y: h * 0.96))
+                ctx.stroke(diagY, with: .color(color), style: StrokeStyle(lineWidth: strokeMain, lineCap: .butt))
 
                 var spurR = Path()
-                spurR.move(to: CGPoint(x: w * 0.62, y: h * 0.61))
-                spurR.addLine(to: CGPoint(x: w * 0.86, y: h * 0.88))
-                ctx.stroke(spurR, with: .color(spurColor), style: StrokeStyle(lineWidth: spurStroke, lineCap: .round))
-
-                var spurL = Path()
-                spurL.move(to: CGPoint(x: w * 0.38, y: h * 0.61))
-                spurL.addLine(to: CGPoint(x: w * 0.14, y: h * 0.88))
-                ctx.stroke(spurL, with: .color(spurColor.opacity(0.55)), style: StrokeStyle(lineWidth: spurStroke * 0.8, lineCap: .round))
+                spurR.move(to: CGPoint(x: w * 0.64, y: h * 0.68))
+                spurR.addLine(to: CGPoint(x: w * 0.88, y: h * 0.84))
+                ctx.stroke(spurR, with: .color(spurColor), style: StrokeStyle(lineWidth: strokeSpur, lineCap: .butt))
             }
-            .frame(width: glyphSize, height: glyphSize)
+            .frame(width: glyphW, height: glyphH)
+            .offset(y: fontSize * 0.12)
         }
     }
 }

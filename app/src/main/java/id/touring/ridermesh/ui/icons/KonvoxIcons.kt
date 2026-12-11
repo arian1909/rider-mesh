@@ -1,29 +1,36 @@
 package id.touring.ridermesh.ui.icons
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import id.touring.ridermesh.R
 import id.touring.ridermesh.ui.theme.LocalRiderPalette
 
 enum class KonvoxIconKind {
@@ -47,7 +54,7 @@ enum class KonvoxIconKind {
 }
 
 /**
- * Custom KONVOX hexagonal crest featuring the signature X/Y dual-read ambigram.
+ * Custom KONVOX mixed-convoy crest badge sourced from the finalized konVOx artwork.
  */
 @Composable
 fun KonvoxBrandMark(
@@ -55,89 +62,22 @@ fun KonvoxBrandMark(
     modifier: Modifier = Modifier
 ) {
     val p = LocalRiderPalette.current
-    val primaryArm = if (p.isDark) Color(0xFFEDF1F7) else Color(0xFFF3F6FA)
-    val secondarySpur = if (p.isDark) Color(0xFF8C97A8) else Color(0xFFAEB7C4)
-    val shieldFillTop = if (p.isDark) Color(0xFF232833) else Color(0xFF282E3A)
-    val shieldFillBottom = if (p.isDark) Color(0xFF101319) else Color(0xFF12161D)
-    val shieldStroke = if (p.isDark) Color(0xFF6B778A) else Color(0xFF556072)
-    val beaconGreen = p.liveTactical
+    val shape = RoundedCornerShape(size * 0.24f)
+    val borderColor = if (p.isDark) Color(0xFF2D3442) else Color(0xFF475163)
 
-    Canvas(modifier = modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-
-        val hex = Path().apply {
-            moveTo(w * 0.50f, h * 0.05f)
-            lineTo(w * 0.91f, h * 0.27f)
-            lineTo(w * 0.91f, h * 0.73f)
-            lineTo(w * 0.50f, h * 0.95f)
-            lineTo(w * 0.09f, h * 0.73f)
-            lineTo(w * 0.09f, h * 0.27f)
-            close()
-        }
-        drawPath(
-            path = hex,
-            brush = Brush.verticalGradient(listOf(shieldFillTop, shieldFillBottom))
-        )
-        drawPath(
-            path = hex,
-            color = shieldStroke,
-            style = Stroke(width = w * 0.048f, join = StrokeJoin.Miter)
-        )
-
-        val strokeMain = w * 0.105f
-        val strokeSpur = w * 0.09f
-
-        // Upper converging Y fork -> reads as KONVOY
-        drawLine(
-            color = primaryArm,
-            start = Offset(w * 0.27f, h * 0.28f),
-            end = Offset(w * 0.50f, h * 0.52f),
-            strokeWidth = strokeMain,
-            cap = StrokeCap.Round
-        )
-        drawLine(
-            color = primaryArm,
-            start = Offset(w * 0.73f, h * 0.28f),
-            end = Offset(w * 0.50f, h * 0.52f),
-            strokeWidth = strokeMain,
-            cap = StrokeCap.Round
-        )
-        drawLine(
-            color = primaryArm.copy(alpha = 0.92f),
-            start = Offset(w * 0.50f, h * 0.52f),
-            end = Offset(w * 0.50f, h * 0.80f),
-            strokeWidth = strokeMain,
-            cap = StrokeCap.Round
-        )
-
-        // Precision-gapped lower spurs forming the X dual-ambigram -> reads as KONVOX
-        drawLine(
-            color = secondarySpur,
-            start = Offset(w * 0.58f, h * 0.59f),
-            end = Offset(w * 0.73f, h * 0.76f),
-            strokeWidth = strokeSpur,
-            cap = StrokeCap.Round
-        )
-        drawLine(
-            color = secondarySpur.copy(alpha = 0.65f),
-            start = Offset(w * 0.42f, h * 0.59f),
-            end = Offset(w * 0.27f, h * 0.76f),
-            strokeWidth = strokeSpur * 0.85f,
-            cap = StrokeCap.Round
-        )
-
-        // Leader telemetry beacon
-        drawCircle(
-            color = beaconGreen,
-            radius = w * 0.055f,
-            center = Offset(w * 0.50f, h * 0.23f)
-        )
-    }
+    Image(
+        painter = painterResource(id = R.drawable.konvox_convoy_mark),
+        contentDescription = "konVOx",
+        contentScale = ContentScale.Crop,
+        modifier = modifier
+            .size(size)
+            .clip(shape)
+            .border(1.dp, borderColor, shape)
+    )
 }
 
 /**
- * Geometric KONVO + custom vector X/Y ambigram glyph (reads both KONVOX and KONVOY).
+ * Mixed-case konVO + custom vector y/x diagonal-descender ambigram (reads both konVOx and konVOy).
  */
 @Composable
 fun KonvoxWordmark(
@@ -146,60 +86,60 @@ fun KonvoxWordmark(
     spurColor: Color = LocalRiderPalette.current.accentSilver,
     modifier: Modifier = Modifier
 ) {
-    val glyphDp = (fontSize.value * 0.88f).dp
+    val glyphW = (fontSize.value * 0.76f).dp
+    val glyphH = (fontSize.value * 1.05f).dp
     Row(
         modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.Bottom
     ) {
         Text(
-            text = "KONVO",
+            text = "kon",
             color = color,
-            fontSize = fontSize,
-            fontWeight = FontWeight.Black,
-            letterSpacing = 1.6.sp
+            fontSize = (fontSize.value * 0.86f).sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 0.6.sp
         )
-        Spacer(Modifier.width(1.dp))
-        Canvas(modifier = Modifier.size(glyphDp)) {
+        Text(
+            text = "VO",
+            color = color,
+            fontSize = (fontSize.value * 1.04f).sp,
+            fontWeight = FontWeight.Black,
+            letterSpacing = 0.8.sp
+        )
+        Spacer(Modifier.width(0.5.dp))
+        Canvas(
+            modifier = Modifier
+                .size(width = glyphW, height = glyphH)
+                .offset(y = (fontSize.value * 0.10f).dp)
+        ) {
             val w = size.width
             val h = size.height
-            val mainStroke = w * 0.16f
-            val spurStroke = w * 0.135f
-            // Bold Y silhouette
+            val strokeMain = w * 0.20f
+            val strokeSpur = w * 0.19f
+
+            // Upper-left arm forming lowercase y/x intersection
             drawLine(
                 color = color,
-                start = Offset(w * 0.14f, h * 0.14f),
-                end = Offset(w * 0.50f, h * 0.52f),
-                strokeWidth = mainStroke,
-                cap = StrokeCap.Round
+                start = Offset(w * 0.10f, h * 0.22f),
+                end = Offset(w * 0.49f, h * 0.64f),
+                strokeWidth = strokeMain,
+                cap = StrokeCap.Butt
             )
+            // Long diagonal y descender tail (reads konVOy)
             drawLine(
                 color = color,
-                start = Offset(w * 0.86f, h * 0.14f),
-                end = Offset(w * 0.50f, h * 0.52f),
-                strokeWidth = mainStroke,
-                cap = StrokeCap.Round
+                start = Offset(w * 0.88f, h * 0.22f),
+                end = Offset(w * 0.20f, h * 0.96f),
+                strokeWidth = strokeMain,
+                cap = StrokeCap.Butt
             )
-            drawLine(
-                color = color,
-                start = Offset(w * 0.50f, h * 0.52f),
-                end = Offset(w * 0.50f, h * 0.90f),
-                strokeWidth = mainStroke,
-                cap = StrokeCap.Round
-            )
-            // Tactical X lower-diagonal spurs
+            // Precision-gapped gunmetal lower-right spur (completes konVOx)
             drawLine(
                 color = spurColor,
-                start = Offset(w * 0.62f, h * 0.61f),
-                end = Offset(w * 0.86f, h * 0.88f),
-                strokeWidth = spurStroke,
-                cap = StrokeCap.Round
-            )
-            drawLine(
-                color = spurColor.copy(alpha = 0.55f),
-                start = Offset(w * 0.38f, h * 0.61f),
-                end = Offset(w * 0.14f, h * 0.88f),
-                strokeWidth = spurStroke * 0.8f,
-                cap = StrokeCap.Round
+                start = Offset(w * 0.64f, h * 0.68f),
+                end = Offset(w * 0.88f, h * 0.84f),
+                strokeWidth = strokeSpur,
+                cap = StrokeCap.Butt
             )
         }
     }

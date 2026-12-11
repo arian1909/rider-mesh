@@ -1,6 +1,10 @@
+<p align="center">
+  <img src="docs/konvox-logo.png" width="360" alt="konVOx Touring Mesh Logo" />
+</p>
+
 # KONVOX — Hybrid Touring Voice Mesh, Live Convoy Radar & Crash SOS (Android + iOS)
 
-**KONVOX** (ditulis dengan logo ambigram **`X/Y`** yang terbaca **KONVOX / KONVOY**) adalah aplikasi pendamping touring lintas **Android & iPhone** dengan arsitektur **Hybrid Zero-Hosting (`Rp 0`)**:
+**KONVOX** (ditulis **`konVOx` / `konVOy`** dengan logo ambigram **`y/x`**) adalah aplikasi pendamping touring lintas **Android & iPhone** dengan arsitektur **Hybrid Zero-Hosting (`Rp 0`)**:
 
 1. **Komunikasi Suara Open-Mic 2-Arah (`100% Offline Mesh`):** Bebas campur **TWS, AirPods, headset kabel, maupun interkom Bluetooth** yang tersambung ke HP masing-masing. Tetap aktif menembus *blankspot* tanpa kuota internet melalui Google Nearby `P2P_CLUSTER` (Android), Apple `MultipeerConnectivity` (AWDL), dan jembatan lintas-OS **BLE 5.0 L2CAP Connection-Oriented Channel** (maks. 2 jembatan RSSI terdekat), dilengkapi 1 mode terpadu **Auto Wind & Engine Noise Reduction** (`295 Hz` HPF + `3.55 kHz` LPF + *Adaptive VAD/DTX* + **Opus 20ms**).
 2. **Dual-Path Pelacakan Konvoi & Keselamatan Tanpa Batas Jarak:** Selain lewat Mesh lokal, posisi GPS (`0x07`), pin bahaya jalan & titik kumpul (`0x08`), status cepat rider (`0x0C`), dan sinyal **Auto Crash / Fall SOS (`0x09`)** dipancarkan paralel lewat **Encrypted Public MQTT over TLS (Port 8883)** menggunakan enkripsi *end-to-end* **AES-256-GCM** (kunci diturunkan dari kode rombongan + PIN). Teman yang tertinggal puluhan kilometer tetap terlacak *real-time* di peta selama ada sinyal seluler tanpa perlu menyewa VPS/hosting sendiri.
