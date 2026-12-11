@@ -5,53 +5,108 @@ struct ConvoyRadarMapView: View {
     @ObservedObject var viewModel: RiderMeshViewModel
     let palette: RiderPalette
 
-    @State private var showCompassRadar = false
     @State private var followSelf = true
+    @State private var focusedPeerId: String? = nil
+    @State private var headingUp = false
+    @State private var expandedMap = false
     @State private var spanDegrees: Double = 0.025
     @State private var fitAllTick: Int = 0
     @State private var manualLat = -6.2088
     @State private var manualLon = 106.8456
 
     private var s: AppStrings { viewModel.strings }
+    private var focusedPeer: RiderPeer? {
+        guard let pid = focusedPeerId else { return nil }
+        return viewModel.peers.first { $0.nodeId == pid && $0.latitude != nil && $0.longitude != nil }
+    }
     private var centerLat: Double {
+        if let peer = focusedPeer, let lat = peer.latitude { return lat }
         if followSelf, let fix = viewModel.localGpsFix { return fix.latitude }
         return manualLat
     }
     private var centerLon: Double {
+        if let peer = focusedPeer, let lon = peer.longitude { return lon }
         if followSelf, let fix = viewModel.localGpsFix { return fix.longitude }
         return manualLon
     }
 
     var body: some View {
         VStack(spacing: 12) {
-            VStack(spacing: 10) {
-                HStack(spacing: 8) {
-                    modeToggle(icon: .tacticalMap, title: s.mapViewModeTile, selected: !showCompassRadar) {
-                        showCompassRadar = false
-                    }
-                    modeToggle(icon: .radarCompass, title: s.mapViewModeRadar, selected: showCompassRadar) {
-                        showCompassRadar = true
+            VStack(spacing: 9) {
+                let peersWithGps = viewModel.peers.filter { $0.latitude != nil && $0.longitude != nil }
+                if !peersWithGps.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            let selfSelected = focusedPeerId == nil && followSelf
+                            Button {
+                                focusedPeerId = nil
+                                followSelf = true
+                                if let fix = viewModel.localGpsFix {
+                                    manualLat = fix.latitude
+                                    manualLon = fix.longitude
+                                }
+                            } label: {
+                                Text("\(s.focusSelfChip) • \(Int((viewModel.localGpsFix?.speedKmh ?? 0).rounded())) km/j")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundColor(selfSelected ? palette.heroOnAccent : palette.textPrimary)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(selfSelected ? palette.accentPrimary : palette.cardElevated)
+                                    .cornerRadius(10)
+                                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(selfSelected ? palette.accentPrimary : palette.cardBorder, lineWidth: 1))
+                            }
+
+                            ForEach(peersWithGps) { peer in
+                                let isSelected = focusedPeerId == peer.nodeId
+                                let distStr: String = {
+                                    guard let fix = viewModel.localGpsFix, let plat = peer.latitude, let plon = peer.longitude else { return "-" }
+                                    return GeoMath.formatDistance(GeoMath.haversineMeters(lat1: fix.latitude, lon1: fix.longitude, lat2: plat, lon2: plon))
+                                }()
+                                let tint: Color = {
+                                    switch peer.connectionState {
+                                    case .direct1Hop, .relayedMultiHop: return palette.liveTactical
+                                    case .internetRelayOnly: return palette.accentSilver
+                                    case .outOfRangeWaiting: return palette.amberTactical
+                                    }
+                                }()
+                                Button {
+                                    focusedPeerId = peer.nodeId
+                                    followSelf = false
+                                } label: {
+                                    Text("\(peer.displayName) • \(distStr)")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundColor(palette.textPrimary)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 6)
+                                        .background(isSelected ? tint.opacity(0.22) : palette.cardElevated)
+                                        .cornerRadius(10)
+                                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(isSelected ? tint : palette.cardBorder, lineWidth: 1))
+                                }
+                            }
+                        }
                     }
                 }
 
                 ZStack {
                     (palette.isDark ? Color(hex: 0x0E1117) : Color(hex: 0xDCE1EA))
 
-                    if showCompassRadar {
-                        compassCanvas
-                    } else {
-                        TacticalAppleMapRepresentable(
-                            viewModel: viewModel,
-                            palette: palette,
-                            followSelf: $followSelf,
-                            spanDegrees: $spanDegrees,
-                            fitAllTick: fitAllTick,
-                            manualLat: $manualLat,
-                            manualLon: $manualLon
-                        )
-                    }
+                    TacticalAppleMapRepresentable(
+                        viewModel: viewModel,
+                        palette: palette,
+                        followTarget: followSelf || focusedPeer != nil,
+                        targetLat: centerLat,
+                        targetLon: centerLon,
+                        headingUp: headingUp,
+                        activeHeadingDeg: headingUp ? (focusedPeer?.headingDeg ?? viewModel.localGpsFix?.headingDeg ?? 0) : 0,
+                        followSelf: $followSelf,
+                        focusedPeerId: $focusedPeerId,
+                        spanDegrees: $spanDegrees,
+                        fitAllTick: fitAllTick,
+                        manualLat: $manualLat,
+                        manualLon: $manualLon
+                    )
 
-                    // Telemetry overlay badge
+                    // Telemetry + Quick Controls overlay
                     VStack {
                         HStack {
                             let fixText: String = {
@@ -69,26 +124,47 @@ struct ConvoyRadarMapView: View {
                                 .cornerRadius(9)
                                 .overlay(RoundedRectangle(cornerRadius: 9).stroke(palette.cardBorder, lineWidth: 1))
                             Spacer()
+                            HStack(spacing: 6) {
+                                Button { headingUp.toggle() } label: {
+                                    Text(headingUp ? s.mapHeadingUpBtn : s.mapNorthUpBtn)
+                                        .font(.system(size: 10.5, weight: .bold))
+                                        .foregroundColor(headingUp ? palette.heroOnAccent : palette.textPrimary)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 5)
+                                        .background(headingUp ? palette.accentPrimary : palette.bgCanvas.opacity(0.88))
+                                        .cornerRadius(9)
+                                        .overlay(RoundedRectangle(cornerRadius: 9).stroke(headingUp ? palette.accentPrimary : palette.cardBorder, lineWidth: 1))
+                                }
+                                Button { expandedMap.toggle() } label: {
+                                    Text(expandedMap ? s.mapCompactBtn : s.mapExpandBtn)
+                                        .font(.system(size: 10.5, weight: .bold))
+                                        .foregroundColor(palette.textPrimary)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 5)
+                                        .background(palette.bgCanvas.opacity(0.88))
+                                        .cornerRadius(9)
+                                        .overlay(RoundedRectangle(cornerRadius: 9).stroke(palette.cardBorder, lineWidth: 1))
+                                }
+                            }
                         }
                         Spacer()
-                        if !showCompassRadar {
-                            HStack {
-                                Spacer()
-                                VStack(spacing: 6) {
-                                    smallMapBtn("+") { spanDegrees = max(0.002, spanDegrees * 0.55) }
-                                    smallMapBtn("-") { spanDegrees = min(1.5, spanDegrees * 1.75) }
-                                }
+                        HStack {
+                            Spacer()
+                            VStack(spacing: 6) {
+                                smallMapBtn("+") { spanDegrees = max(0.002, spanDegrees * 0.55) }
+                                smallMapBtn("-") { spanDegrees = min(1.5, spanDegrees * 1.75) }
                             }
                         }
                     }
                     .padding(8)
                 }
-                .frame(height: 340)
+                .frame(height: expandedMap ? 470 : 330)
                 .cornerRadius(16)
                 .clipped()
 
                 HStack(spacing: 8) {
                     Button {
+                        focusedPeerId = nil
                         followSelf = true
                         if let fix = viewModel.localGpsFix {
                             manualLat = fix.latitude
@@ -97,13 +173,14 @@ struct ConvoyRadarMapView: View {
                     } label: {
                         Text(s.mapFollowBtn)
                             .font(.caption.bold())
-                            .foregroundColor(followSelf ? palette.liveTactical : palette.textPrimary)
+                            .foregroundColor((followSelf && focusedPeerId == nil) ? palette.liveTactical : palette.textPrimary)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 9)
-                            .overlay(RoundedCornerShapeButton(color: followSelf ? palette.liveTactical : palette.cardBorder))
+                            .overlay(RoundedCornerShapeButton(color: (followSelf && focusedPeerId == nil) ? palette.liveTactical : palette.cardBorder))
                     }
 
                     Button {
+                        focusedPeerId = nil
                         followSelf = false
                         fitAllTick += 1
                     } label: {
@@ -209,23 +286,6 @@ struct ConvoyRadarMapView: View {
         RoundedRectangle(cornerRadius: 11).stroke(color, lineWidth: 1)
     }
 
-    private func modeToggle(icon: KonvoxIconKind, title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                KonvoxVectorIcon(kind: icon, tint: selected ? palette.heroOnAccent : palette.textSecondary, size: 15)
-                Text(title)
-                    .font(.caption.bold())
-                    .foregroundColor(selected ? palette.heroOnAccent : palette.textSecondary)
-                    .lineLimit(1)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 9)
-            .background(selected ? palette.accentPrimary : palette.cardElevated)
-            .cornerRadius(12)
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(selected ? palette.accentPrimary : palette.cardBorder, lineWidth: 1))
-        }
-    }
-
     private func smallMapBtn(_ symbol: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(symbol)
@@ -250,58 +310,6 @@ struct ConvoyRadarMapView: View {
             .cornerRadius(13)
             .overlay(RoundedRectangle(cornerRadius: 13).stroke(palette.cardBorder, lineWidth: 1))
         }
-    }
-
-    private var compassCanvas: some View {
-        Canvas { ctx, sz in
-            let cx = sz.width / 2
-            let cy = sz.height / 2
-            let maxR = min(sz.width, sz.height) * 0.40
-
-            for factor in [0.35, 0.70, 1.0] {
-                let r = maxR * factor
-                ctx.stroke(Path(ellipseIn: CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2)), with: .color(palette.cardBorder.opacity(0.65)), lineWidth: 1.2)
-            }
-
-            drawChevron(ctx: &ctx, center: CGPoint(x: cx, y: cy), headingDeg: viewModel.localGpsFix?.headingDeg ?? 0, color: Color(hex: 0xEDF1F7), scale: 1.1)
-
-            guard let fix = viewModel.localGpsFix else { return }
-            var maxDist = 300.0
-            for p in viewModel.peers {
-                if let lat = p.latitude, let lon = p.longitude {
-                    maxDist = max(maxDist, GeoMath.haversineMeters(lat1: fix.latitude, lon1: fix.longitude, lat2: lat, lon2: lon))
-                }
-            }
-            for peer in viewModel.peers {
-                guard let lat = peer.latitude, let lon = peer.longitude else { continue }
-                let d = GeoMath.haversineMeters(lat1: fix.latitude, lon1: fix.longitude, lat2: lat, lon2: lon)
-                let brg = GeoMath.initialBearingDeg(lat1: fix.latitude, lon1: fix.longitude, lat2: lat, lon2: lon) * .pi / 180.0
-                let r = min(1.0, max(0.08, d / maxDist)) * maxR
-                let pt = CGPoint(x: cx + r * sin(brg), y: cy - r * cos(brg))
-                ctx.fill(Path(ellipseIn: CGRect(x: pt.x - 6, y: pt.y - 6, width: 12, height: 12)), with: .color(palette.liveTactical))
-                ctx.draw(
-                    Text("\(peer.displayName) (\(GeoMath.formatDistance(d)))").font(.system(size: 10, weight: .bold)).foregroundColor(palette.textPrimary),
-                    at: CGPoint(x: pt.x, y: pt.y + 16)
-                )
-            }
-        }
-    }
-
-    private func drawChevron(ctx: inout GraphicsContext, center: CGPoint, headingDeg: Double, color: Color, scale: Double) {
-        let rad = headingDeg * .pi / 180.0
-        let cosA = cos(rad)
-        let sinA = sin(rad)
-        func rot(_ x: Double, _ y: Double) -> CGPoint {
-            CGPoint(x: center.x + (x * cosA - y * sinA) * scale, y: center.y + (x * sinA + y * cosA) * scale)
-        }
-        var p = Path()
-        p.move(to: rot(0, -10))
-        p.addLine(to: rot(7.5, 8))
-        p.addLine(to: rot(0, 4))
-        p.addLine(to: rot(-7.5, 8))
-        p.closeSubpath()
-        ctx.fill(p, with: .color(color))
-        ctx.stroke(p, with: .color(Color(hex: 0x0A0B0E)), lineWidth: 1.4)
     }
 }
 
@@ -332,7 +340,13 @@ private final class KonvoxMapAnnotation: NSObject, MKAnnotation {
 private struct TacticalAppleMapRepresentable: UIViewRepresentable {
     @ObservedObject var viewModel: RiderMeshViewModel
     let palette: RiderPalette
+    let followTarget: Bool
+    let targetLat: Double
+    let targetLon: Double
+    let headingUp: Bool
+    let activeHeadingDeg: Double
     @Binding var followSelf: Bool
+    @Binding var focusedPeerId: String?
     @Binding var spanDegrees: Double
     let fitAllTick: Int
     @Binding var manualLat: Double
@@ -363,16 +377,17 @@ private struct TacticalAppleMapRepresentable: UIViewRepresentable {
         var newAnnots: [KonvoxMapAnnotation] = []
 
         for wp in viewModel.waypoints {
-            let label: String
+            let base: String
             switch wp.category {
-            case .pothole: label = "POTHOLE"
-            case .slipperyGravel: label = "HAZARD"
-            case .roadClosed: label = "CLOSED"
-            case .regroupPoint: label = "REGROUP"
+            case .pothole: base = "POTHOLE"
+            case .slipperyGravel: base = "HAZARD"
+            case .roadClosed: base = "CLOSED"
+            case .regroupPoint: base = "REGROUP"
             }
+            let suffix = wp.confirmCount > 1 ? " x\(wp.confirmCount)" : ""
             newAnnots.append(KonvoxMapAnnotation(
                 coordinate: CLLocationCoordinate2D(latitude: wp.latitude, longitude: wp.longitude),
-                title: label,
+                title: "\(base)\(suffix)",
                 kind: wp.category.isHazard ? .hazard : .regroup,
                 headingDeg: 0
             ))
@@ -420,11 +435,17 @@ private struct TacticalAppleMapRepresentable: UIViewRepresentable {
             return
         }
 
-        if followSelf, let fix = viewModel.localGpsFix {
-            let target = CLLocationCoordinate2D(latitude: fix.latitude, longitude: fix.longitude)
-            let region = MKCoordinateRegion(center: target, span: MKCoordinateSpan(latitudeDelta: spanDegrees, longitudeDelta: spanDegrees))
+        if followTarget {
+            let target = CLLocationCoordinate2D(latitude: targetLat, longitude: targetLon)
+            let distMeters = max(250.0, spanDegrees * 111_000.0)
+            let cam = MKMapCamera(
+                lookingAtCenter: target,
+                fromDistance: distMeters,
+                pitch: headingUp ? 32 : 0,
+                heading: headingUp ? activeHeadingDeg : 0
+            )
             context.coordinator.isProgrammaticCameraMove = true
-            map.setRegion(region, animated: true)
+            map.setCamera(cam, animated: true)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                 context.coordinator.isProgrammaticCameraMove = false
             }
@@ -455,6 +476,7 @@ private struct TacticalAppleMapRepresentable: UIViewRepresentable {
             let center = mapView.region.center
             DispatchQueue.main.async {
                 self.parent.followSelf = false
+                self.parent.focusedPeerId = nil
                 self.parent.manualLat = center.latitude
                 self.parent.manualLon = center.longitude
                 self.parent.spanDegrees = mapView.region.span.latitudeDelta

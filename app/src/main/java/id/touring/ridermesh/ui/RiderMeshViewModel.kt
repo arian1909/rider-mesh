@@ -215,6 +215,15 @@ class RiderMeshViewModel(application: Application) : AndroidViewModel(applicatio
         _authErrorMessage.value = SupabaseAuthClient.sanitizeErrorMessage(msg)
     }
 
+    fun onDeviceGmailPicked(email: String, infoMessage: String) {
+        val clean = email.trim()
+        if (clean.isNotBlank()) {
+            _verifiedEmail.value = clean
+            _authErrorMessage.value = null
+            _authInfoMessage.value = infoMessage
+        }
+    }
+
     fun clearAuthFeedback() {
         _authErrorMessage.value = null
         _authInfoMessage.value = null

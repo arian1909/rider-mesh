@@ -32,8 +32,8 @@ struct ActiveRideView: View {
                     headerCard
                     tabSwitcherBar
 
-                    if activeTab == 1 {
-                        quickMuteCompactBar
+                    if let notice = viewModel.latestActionNotice {
+                        actionNoticeBannerView(notice)
                     }
 
                     if let sos = viewModel.activeSosAlert {
@@ -91,11 +91,13 @@ struct ActiveRideView: View {
                     }
 
                     if activeTab == 0 {
+                        cockpitIntercomDock
+                        ConvoyRadarMapView(viewModel: viewModel, palette: palette)
+                        quickAlertsCard
+                    } else {
                         openMicCockpitCard
                         rosterCard
                         quickAlertsCard
-                    } else {
-                        ConvoyRadarMapView(viewModel: viewModel, palette: palette)
                     }
 
                     optionsCard
@@ -267,13 +269,102 @@ struct ActiveRideView: View {
 
     private var tabSwitcherBar: some View {
         HStack(spacing: 4) {
-            tabChip(kind: .headsetGear, title: s.tabIntercom, selected: activeTab == 0) { activeTab = 0 }
-            tabChip(kind: .tacticalMap, title: s.tabMapRadar, selected: activeTab == 1) { activeTab = 1 }
+            tabChip(kind: .tacticalMap, title: s.tabCockpit, selected: activeTab == 0) { activeTab = 0 }
+            tabChip(kind: .headsetGear, title: s.tabConvoySetup, selected: activeTab == 1) { activeTab = 1 }
         }
         .padding(4)
         .background(palette.cardSurface)
         .cornerRadius(15)
         .overlay(RoundedRectangle(cornerRadius: 15).stroke(palette.cardBorder, lineWidth: 1))
+    }
+
+    private func actionNoticeBannerView(_ notice: ActionNoticeBanner) -> some View {
+        let pair: (Color, Color) = {
+            switch notice.tone {
+            case .live: return (palette.tacticalGreenBg, palette.liveTactical)
+            case .amber: return (palette.bronzeSoftBg, palette.amberTactical)
+            case .danger: return (palette.dangerSoftBg, palette.dangerTactical)
+            case .info: return (palette.silverSoftBg, palette.accentSilver)
+            }
+        }()
+        return Button {
+            viewModel.dismissActionNotice()
+        } label: {
+            HStack(spacing: 9) {
+                KonvoxVectorIcon(kind: notice.iconKind, tint: pair.1, size: 18)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(notice.title)
+                        .font(.caption.bold())
+                        .foregroundColor(palette.textPrimary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if !notice.subtitle.isEmpty {
+                        Text(notice.subtitle)
+                            .font(.caption2)
+                            .foregroundColor(palette.textSecondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                KonvoxVectorIcon(kind: .closeX, tint: palette.textSecondary, size: 12)
+            }
+            .padding(.horizontal, 13)
+            .padding(.vertical, 10)
+            .background(pair.0)
+            .cornerRadius(15)
+            .overlay(RoundedRectangle(cornerRadius: 15).stroke(pair.1, lineWidth: 1.2))
+        }
+    }
+
+    private var cockpitIntercomDock: some View {
+        HStack(spacing: 12) {
+            Button { viewModel.toggleMute() } label: {
+                HStack(spacing: 10) {
+                    ZStack {
+                        Circle()
+                            .fill(
+                                viewModel.isMicMuted ? palette.dangerTactical.opacity(0.24)
+                                    : (viewModel.isTransmittingVoice ? palette.liveTactical.opacity(0.28) : Color.white.opacity(0.14))
+                            )
+                            .frame(width: 44, height: 44)
+                        Image(systemName: viewModel.isMicMuted ? "mic.slash.fill" : "mic.fill")
+                            .font(.system(size: 18, weight: .bold))
+                            .foregroundColor(
+                                viewModel.isMicMuted ? Color(hex: 0xFCA5A5)
+                                    : (viewModel.isTransmittingVoice ? Color(hex: 0x6EE7B7) : Color(hex: 0xE5E7EB))
+                            )
+                    }
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(viewModel.isMicMuted ? s.micMutedTitle : (viewModel.isTransmittingVoice ? s.micSpeakingTitle : s.micOpenTitle))
+                            .font(.caption.bold())
+                            .foregroundColor(.white)
+                            .lineLimit(1)
+                        Text(viewModel.isMicMuted ? s.micMutedHint : s.autoNoiseBadge)
+                            .font(.caption2)
+                            .foregroundColor(Color(hex: 0xD1D5DB))
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+
+            Button { activeTab = 1 } label: {
+                Text("\(connectedCount + 1) Rider")
+                    .font(.caption2.bold())
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(Color.white.opacity(0.14))
+                    .cornerRadius(10)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .background(viewModel.isMicMuted ? palette.mutedMicGradient : palette.activeMicGradient)
+        .cornerRadius(18)
+        .overlay(
+            RoundedRectangle(cornerRadius: 18)
+                .stroke(viewModel.isMicMuted ? palette.dangerTactical : (viewModel.isTransmittingVoice ? palette.liveTactical : palette.cardBorder), lineWidth: 1.4)
+        )
     }
 
     private func tabChip(kind: KonvoxIconKind, title: String, selected: Bool, action: @escaping () -> Void) -> some View {
@@ -329,7 +420,7 @@ struct ActiveRideView: View {
                 .font(.subheadline.bold())
                 .foregroundColor(palette.textPrimary)
             HStack(spacing: 8) {
-                Button { activeTab = 1 } label: {
+                Button { activeTab = 0 } label: {
                     Text(s.tabMapRadar)
                         .font(.caption.bold())
                         .foregroundColor(.white)

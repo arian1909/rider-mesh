@@ -8,9 +8,9 @@ import android.graphics.Path as AndroidPath
 import android.graphics.Typeface
 import android.view.MotionEvent
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -42,11 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -72,6 +69,7 @@ import id.touring.ridermesh.ui.icons.KonvoxIconKind
 import id.touring.ridermesh.ui.icons.KonvoxVectorIcon
 import id.touring.ridermesh.ui.theme.LocalRiderPalette
 import org.maplibre.android.MapLibre
+import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
@@ -87,10 +85,7 @@ import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.Point
-import kotlin.math.cos
-import kotlin.math.max
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 private const val STYLE_OPENFREEMAP_BRIGHT = "https://tiles.openfreemap.org/styles/bright"
 private const val STYLE_OPENFREEMAP_DARK = "https://tiles.openfreemap.org/styles/dark"
@@ -121,18 +116,34 @@ fun ConvoyRadarMapSection(
     onTriggerManualSos: () -> Unit
 ) {
     val p = LocalRiderPalette.current
-    var showCompassRadar by remember { mutableStateOf(false) }
     var followSelf by remember { mutableStateOf(true) }
-    var zoomLevel by remember { mutableDoubleStateOf(15.0) }
+    var focusedPeerId by remember { mutableStateOf<String?>(null) }
+    var headingUp by remember { mutableStateOf(false) }
+    var expandedMap by remember { mutableStateOf(false) }
+    var zoomLevel by remember { mutableDoubleStateOf(15.2) }
     var fitAllTick by remember { mutableIntStateOf(0) }
     var manualLat by remember { mutableDoubleStateOf(localFix?.latitude ?: -6.2088) }
     var manualLon by remember { mutableDoubleStateOf(localFix?.longitude ?: 106.8456) }
 
-    val centerLat = if (followSelf && localFix != null) localFix.latitude else manualLat
-    val centerLon = if (followSelf && localFix != null) localFix.longitude else manualLon
+    val focusedPeer = peers.firstOrNull { it.nodeId == focusedPeerId && it.latitude != null && it.longitude != null }
+    val centerLat = when {
+        focusedPeer?.latitude != null -> focusedPeer.latitude
+        followSelf && localFix != null -> localFix.latitude
+        else -> manualLat
+    }
+    val centerLon = when {
+        focusedPeer?.longitude != null -> focusedPeer.longitude
+        followSelf && localFix != null -> localFix.longitude
+        else -> manualLon
+    }
+    val activeBearing = when {
+        headingUp && focusedPeer != null -> focusedPeer.headingDeg.toDouble()
+        headingUp && followSelf && localFix != null -> localFix.headingDeg.toDouble()
+        else -> 0.0
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // 1. Map / Compass Switcher + MapLibre Vector Viewport + Offline Cache Controls
+        // 1. Live Convoy Vector Map + Teammate Focus Strip + Offline Cache Controls
         Card(
             colors = CardDefaults.cardColors(containerColor = p.cardSurface),
             shape = RoundedCornerShape(20.dp),
@@ -140,75 +151,112 @@ fun ConvoyRadarMapSection(
         ) {
             Column(
                 modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    ModeTogglePill(
-                        modifier = Modifier.weight(1f),
-                        icon = KonvoxIconKind.TACTICAL_MAP,
-                        label = strings.mapViewModeTile,
-                        selected = !showCompassRadar,
-                        onClick = { showCompassRadar = false }
-                    )
-                    ModeTogglePill(
-                        modifier = Modifier.weight(1f),
-                        icon = KonvoxIconKind.RADAR_COMPASS,
-                        label = strings.mapViewModeRadar,
-                        selected = showCompassRadar,
-                        onClick = { showCompassRadar = true }
-                    )
+                val peersWithGps = peers.filter { it.latitude != null && it.longitude != null }
+                if (peersWithGps.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val selfSelected = focusedPeerId == null && followSelf
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    focusedPeerId = null
+                                    followSelf = true
+                                    localFix?.let {
+                                        manualLat = it.latitude
+                                        manualLon = it.longitude
+                                    }
+                                },
+                            color = if (selfSelected) p.accentPrimary else p.cardElevated,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, if (selfSelected) p.accentPrimary else p.cardBorder)
+                        ) {
+                            Text(
+                                text = "${strings.focusSelfChip} • ${(localFix?.speedKmh ?: 0f).roundToInt()} km/j",
+                                color = if (selfSelected) p.heroOnAccent else p.textPrimary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+
+                        peersWithGps.forEach { peer ->
+                            val isSelected = focusedPeerId == peer.nodeId
+                            val distStr = localFix?.let { fix ->
+                                GeoMath.formatDistance(GeoMath.haversineMeters(fix.latitude, fix.longitude, peer.latitude!!, peer.longitude!!))
+                            } ?: "-"
+                            val tint = when (peer.connectionState) {
+                                PeerConnectionState.DIRECT_1_HOP,
+                                PeerConnectionState.RELAYED_MULTI_HOP -> p.liveTactical
+                                PeerConnectionState.INTERNET_RELAY_ONLY -> p.accentSilver
+                                PeerConnectionState.OUT_OF_RANGE_WAITING -> p.amberTactical
+                            }
+                            Surface(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        focusedPeerId = peer.nodeId
+                                        followSelf = false
+                                    },
+                                color = if (isSelected) tint.copy(alpha = 0.22f) else p.cardElevated,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, if (isSelected) tint else p.cardBorder)
+                            ) {
+                                Text(
+                                    text = "${peer.displayName} • $distStr",
+                                    color = p.textPrimary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
                 }
 
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(340.dp)
+                        .height(if (expandedMap) 470.dp else 330.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(if (p.isDark) Color(0xFF0E1117) else Color(0xFFDCE1EA))
                 ) {
-                    if (showCompassRadar) {
-                        MinimalistCompassCanvas(
-                            localFix = localFix,
-                            peers = peers,
-                            waypoints = waypoints,
-                            activeSos = activeSosAlert,
-                            isDark = p.isDark,
-                            liveColor = p.liveTactical,
-                            silverColor = p.accentSilver,
-                            amberColor = p.amberTactical,
-                            dangerColor = p.dangerTactical,
-                            gridColor = p.cardBorder
-                        )
-                    } else {
-                        MapLibreVectorMapView(
-                            centerLat = centerLat,
-                            centerLon = centerLon,
-                            zoomLevel = zoomLevel,
-                            followSelf = followSelf,
-                            fitAllTick = fitAllTick,
-                            isDark = p.isDark,
-                            riderName = riderName,
-                            localFix = localFix,
-                            peers = peers,
-                            waypoints = waypoints,
-                            activeSos = activeSosAlert,
-                            liveColor = p.liveTactical,
-                            silverColor = p.accentSilver,
-                            amberColor = p.amberTactical,
-                            dangerColor = p.dangerTactical,
-                            textColor = p.textPrimary,
-                            onUserGestureUnfollow = { lat, lon, z ->
-                                followSelf = false
-                                manualLat = lat
-                                manualLon = lon
-                                zoomLevel = z
-                            }
-                        )
-                    }
+                    MapLibreVectorMapView(
+                        centerLat = centerLat,
+                        centerLon = centerLon,
+                        bearingDeg = activeBearing,
+                        headingUp = headingUp,
+                        zoomLevel = zoomLevel,
+                        followTarget = followSelf || focusedPeer != null,
+                        fitAllTick = fitAllTick,
+                        isDark = p.isDark,
+                        riderName = riderName,
+                        localFix = localFix,
+                        peers = peers,
+                        waypoints = waypoints,
+                        activeSos = activeSosAlert,
+                        liveColor = p.liveTactical,
+                        silverColor = p.accentSilver,
+                        amberColor = p.amberTactical,
+                        dangerColor = p.dangerTactical,
+                        textColor = p.textPrimary,
+                        onUserGestureUnfollow = { lat, lon, z ->
+                            followSelf = false
+                            focusedPeerId = null
+                            manualLat = lat
+                            manualLon = lon
+                            zoomLevel = z
+                        }
+                    )
 
                     // Top-left telemetry pill inside viewport
                     Surface(
@@ -233,17 +281,56 @@ fun ConvoyRadarMapSection(
                         )
                     }
 
-                    // Bottom-right Zoom controls in vector map mode
-                    if (!showCompassRadar) {
-                        Column(
+                    // Top-right Heading-Up + Expand pills
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Surface(
                             modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .clickable { headingUp = !headingUp },
+                            color = if (headingUp) p.accentPrimary else p.bgCanvas.copy(alpha = 0.88f),
+                            shape = RoundedCornerShape(9.dp),
+                            border = BorderStroke(1.dp, if (headingUp) p.accentPrimary else p.cardBorder)
                         ) {
-                            SmallMapBtn("+") { zoomLevel = (zoomLevel + 1.0).coerceAtMost(18.5) }
-                            SmallMapBtn("-") { zoomLevel = (zoomLevel - 1.0).coerceAtLeast(5.0) }
+                            Text(
+                                text = if (headingUp) strings.mapHeadingUpBtn else strings.mapNorthUpBtn,
+                                color = if (headingUp) p.heroOnAccent else p.textPrimary,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                            )
                         }
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(9.dp))
+                                .clickable { expandedMap = !expandedMap },
+                            color = p.bgCanvas.copy(alpha = 0.88f),
+                            shape = RoundedCornerShape(9.dp),
+                            border = BorderStroke(1.dp, p.cardBorder)
+                        ) {
+                            Text(
+                                text = if (expandedMap) strings.mapCompactBtn else strings.mapExpandBtn,
+                                color = p.textPrimary,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+
+                    // Bottom-right Zoom controls
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        SmallMapBtn("+") { zoomLevel = (zoomLevel + 1.0).coerceAtMost(18.5) }
+                        SmallMapBtn("-") { zoomLevel = (zoomLevel - 1.0).coerceAtLeast(5.0) }
                     }
                 }
 
@@ -254,6 +341,7 @@ fun ConvoyRadarMapSection(
                 ) {
                     OutlinedButton(
                         onClick = {
+                            focusedPeerId = null
                             followSelf = true
                             localFix?.let {
                                 manualLat = it.latitude
@@ -262,11 +350,11 @@ fun ConvoyRadarMapSection(
                         },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(11.dp),
-                        border = BorderStroke(1.dp, if (followSelf) p.liveTactical else p.cardBorder)
+                        border = BorderStroke(1.dp, if (followSelf && focusedPeerId == null) p.liveTactical else p.cardBorder)
                     ) {
                         Text(
                             text = strings.mapFollowBtn,
-                            color = if (followSelf) p.liveTactical else p.textPrimary,
+                            color = if (followSelf && focusedPeerId == null) p.liveTactical else p.textPrimary,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1
@@ -274,6 +362,7 @@ fun ConvoyRadarMapSection(
                     }
                     OutlinedButton(
                         onClick = {
+                            focusedPeerId = null
                             followSelf = false
                             fitAllTick++
                         },
@@ -450,8 +539,10 @@ fun ConvoyRadarMapSection(
 private fun MapLibreVectorMapView(
     centerLat: Double,
     centerLon: Double,
+    bearingDeg: Double,
+    headingUp: Boolean,
     zoomLevel: Double,
-    followSelf: Boolean,
+    followTarget: Boolean,
     fitAllTick: Int,
     isDark: Boolean,
     riderName: String,
@@ -554,10 +645,11 @@ private fun MapLibreVectorMapView(
         val features = mutableListOf<Feature>()
         waypoints.forEach { wp ->
             val iconId = if (wp.category.isHazard) "konvox_hazard" else "konvox_regroup"
+            val suffix = if (wp.confirmCount > 1) " x${wp.confirmCount}" else ""
             features += Feature.fromGeometry(Point.fromLngLat(wp.longitude, wp.latitude)).apply {
                 addStringProperty("icon", iconId)
                 addNumberProperty("heading", 0.0)
-                addStringProperty("label", wp.category.labelNameShort())
+                addStringProperty("label", "${wp.category.labelNameShort()}$suffix")
             }
         }
 
@@ -603,14 +695,20 @@ private fun MapLibreVectorMapView(
         sosSource?.setGeoJson(FeatureCollection.fromFeatures(sosFeatures))
     }
 
-    LaunchedEffect(mapInstance, followSelf, localFix, zoomLevel) {
+    LaunchedEffect(mapInstance, followTarget, centerLat, centerLon, bearingDeg, headingUp, zoomLevel) {
         val map = mapInstance ?: return@LaunchedEffect
-        val tgt = if (followSelf && localFix != null) {
-            LatLng(localFix.latitude, localFix.longitude)
+        val tgt = if (followTarget) {
+            LatLng(centerLat, centerLon)
         } else {
             map.cameraPosition.target ?: LatLng(centerLat, centerLon)
         }
-        map.animateCamera(CameraUpdateFactory.newLatLngZoom(tgt, zoomLevel), 320)
+        val camPos = CameraPosition.Builder()
+            .target(tgt)
+            .zoom(zoomLevel)
+            .bearing(if (headingUp) bearingDeg else 0.0)
+            .tilt(if (headingUp) 32.0 else 0.0)
+            .build()
+        map.animateCamera(CameraUpdateFactory.newCameraPosition(camPos), 320)
     }
 
     LaunchedEffect(fitAllTick) {
@@ -768,45 +866,6 @@ private fun buildRegroupBitmap(fillArgb: Int, strokeArgb: Int, sizePx: Int): Bit
 }
 
 @Composable
-private fun ModeTogglePill(
-    modifier: Modifier = Modifier,
-    icon: KonvoxIconKind,
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    val p = LocalRiderPalette.current
-    Surface(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .clickable { onClick() },
-        color = if (selected) p.accentPrimary else p.cardElevated,
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, if (selected) p.accentPrimary else p.cardBorder)
-    ) {
-        Row(
-            modifier = Modifier.padding(vertical = 9.dp, horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            KonvoxVectorIcon(
-                kind = icon,
-                tint = if (selected) p.heroOnAccent else p.textSecondary,
-                size = 15.dp
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = label,
-                color = if (selected) p.heroOnAccent else p.textSecondary,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.5.sp,
-                maxLines = 1
-            )
-        }
-    }
-}
-
-@Composable
 private fun SmallMapBtn(symbol: String, onClick: () -> Unit) {
     val p = LocalRiderPalette.current
     Surface(
@@ -861,130 +920,6 @@ private fun TacticalPinButton(
             )
         }
     }
-}
-
-@Composable
-private fun MinimalistCompassCanvas(
-    localFix: LocalGpsFix?,
-    peers: List<RiderPeer>,
-    waypoints: List<ConvoyWaypoint>,
-    activeSos: SosAlertEvent?,
-    isDark: Boolean,
-    liveColor: Color,
-    silverColor: Color,
-    amberColor: Color,
-    dangerColor: Color,
-    gridColor: Color
-) {
-    val labelPaint = remember(isDark) {
-        Paint().apply {
-            isAntiAlias = true
-            color = if (isDark) 0xFFF1F3F6.toInt() else 0xFF111318.toInt()
-            textSize = 27f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
-        }
-    }
-
-    Canvas(modifier = Modifier.fillMaxSize()) {
-        val cx = size.width / 2f
-        val cy = size.height / 2f
-        val maxRadius = (minOf(size.width, size.height) * 0.41f)
-
-        listOf(0.35f, 0.70f, 1.0f).forEach { factor ->
-            drawCircle(
-                color = gridColor.copy(alpha = 0.65f),
-                radius = maxRadius * factor,
-                center = Offset(cx, cy),
-                style = Stroke(width = 1.5f)
-            )
-        }
-        drawLine(gridColor.copy(alpha = 0.45f), Offset(cx - maxRadius, cy), Offset(cx + maxRadius, cy), strokeWidth = 1f)
-        drawLine(gridColor.copy(alpha = 0.45f), Offset(cx, cy - maxRadius), Offset(cx, cy + maxRadius), strokeWidth = 1f)
-
-        drawContext.canvas.nativeCanvas.drawText("N", cx, cy - maxRadius - 12f, labelPaint)
-        drawContext.canvas.nativeCanvas.drawText("S", cx, cy + maxRadius + 28f, labelPaint)
-
-        drawDirectionalChevron(Offset(cx, cy), localFix?.headingDeg?.toDouble() ?: 0.0, Color(0xFFEDF1F7), scale = 1.15f)
-
-        if (localFix == null) return@Canvas
-
-        var maxDist = 300.0
-        peers.forEach { p ->
-            if (p.latitude != null && p.longitude != null) {
-                maxDist = max(maxDist, GeoMath.haversineMeters(localFix.latitude, localFix.longitude, p.latitude, p.longitude))
-            }
-        }
-        waypoints.forEach { wp ->
-            maxDist = max(maxDist, GeoMath.haversineMeters(localFix.latitude, localFix.longitude, wp.latitude, wp.longitude))
-        }
-
-        drawContext.canvas.nativeCanvas.drawText(GeoMath.formatDistance(maxDist), cx + maxRadius - 36f, cy - 8f, labelPaint)
-
-        fun plotPolar(lat: Double, lon: Double): Offset {
-            val d = GeoMath.haversineMeters(localFix.latitude, localFix.longitude, lat, lon)
-            val brgRad = Math.toRadians(GeoMath.initialBearingDeg(localFix.latitude, localFix.longitude, lat, lon))
-            val r = ((d / maxDist).coerceIn(0.08, 1.0) * maxRadius).toFloat()
-            return Offset(cx + (r * sin(brgRad)).toFloat(), cy - (r * cos(brgRad)).toFloat())
-        }
-
-        for (wp in waypoints) {
-            val pt = plotPolar(wp.latitude, wp.longitude)
-            val c = if (wp.category.isHazard) amberColor else silverColor
-            drawCircle(c, radius = 9f, center = pt)
-        }
-
-        for (peer in peers) {
-            val lat = peer.latitude ?: continue
-            val lon = peer.longitude ?: continue
-            val pt = plotPolar(lat, lon)
-            val dist = GeoMath.haversineMeters(localFix.latitude, localFix.longitude, lat, lon)
-            val markerColor = when (peer.connectionState) {
-                PeerConnectionState.DIRECT_1_HOP,
-                PeerConnectionState.RELAYED_MULTI_HOP -> liveColor
-                PeerConnectionState.INTERNET_RELAY_ONLY -> silverColor
-                PeerConnectionState.OUT_OF_RANGE_WAITING -> amberColor
-            }
-            drawCircle(markerColor, radius = 11f, center = pt)
-            drawContext.canvas.nativeCanvas.drawText(
-                "${peer.displayName} (${GeoMath.formatDistance(dist)})",
-                pt.x,
-                pt.y + 30f,
-                labelPaint
-            )
-        }
-
-        if (activeSos != null && activeSos.state != SosStateType.CANCELLED_OK) {
-            val pt = plotPolar(activeSos.latitude, activeSos.longitude)
-            drawCircle(dangerColor.copy(alpha = 0.25f), radius = 26f, center = pt)
-            drawCircle(dangerColor, radius = 12f, center = pt)
-            drawContext.canvas.nativeCanvas.drawText("SOS ${activeSos.senderName}", pt.x, pt.y - 18f, labelPaint)
-        }
-    }
-}
-
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawDirectionalChevron(
-    center: Offset,
-    headingDeg: Double,
-    color: Color,
-    scale: Float
-) {
-    val rad = Math.toRadians(headingDeg)
-    val cosA = cos(rad).toFloat()
-    val sinA = sin(rad).toFloat()
-    fun rot(x: Float, y: Float): Offset = Offset(
-        center.x + (x * cosA - y * sinA) * scale,
-        center.y + (x * sinA + y * cosA) * scale
-    )
-    val path = Path().apply {
-        moveTo(rot(0f, -15f).x, rot(0f, -15f).y)
-        lineTo(rot(11f, 12f).x, rot(11f, 12f).y)
-        lineTo(rot(0f, 6f).x, rot(0f, 6f).y)
-        lineTo(rot(-11f, 12f).x, rot(-11f, 12f).y)
-        close()
-    }
-    drawPath(path, color = color)
-    drawPath(path, color = Color(0xFF0A0B0E), style = Stroke(width = 2.2f))
 }
 
 private fun WaypointCategory.labelNameShort(): String = when (this) {

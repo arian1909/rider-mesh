@@ -33,11 +33,13 @@ import id.touring.ridermesh.mesh.BleL2capBridge
 import id.touring.ridermesh.mesh.MeshPacket
 import id.touring.ridermesh.mesh.MeshRouter
 import id.touring.ridermesh.mesh.NearbyMeshTransport
+import id.touring.ridermesh.model.ActionNoticeBanner
 import id.touring.ridermesh.model.ConvoyConfig
 import id.touring.ridermesh.model.ConvoyWaypoint
 import id.touring.ridermesh.model.DiscoveredConvoy
 import id.touring.ridermesh.model.IncomingQuickAlert
 import id.touring.ridermesh.model.LocalGpsFix
+import id.touring.ridermesh.model.NoticeTone
 import id.touring.ridermesh.model.PeerConnectionState
 import id.touring.ridermesh.model.QuickAlertType
 import id.touring.ridermesh.model.RiderPeer
@@ -54,6 +56,7 @@ import id.touring.ridermesh.safety.CrashDetectionMonitor
 import id.touring.ridermesh.safety.HazardProximityEngine
 import id.touring.ridermesh.ui.i18n.AppLanguage
 import id.touring.ridermesh.ui.i18n.StringsCatalog
+import id.touring.ridermesh.ui.icons.KonvoxIconKind
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -93,6 +96,7 @@ data class RideSessionUiState(
     val latestStatusBanner: RiderStatusBanner? = null,
     val crashCountdown: CrashCountdownUiState = CrashCountdownUiState(),
     val latestQuickAlert: IncomingQuickAlert? = null,
+    val latestActionNotice: ActionNoticeBanner? = null,
     val recentEvents: List<String> = emptyList()
 )
 
@@ -202,6 +206,10 @@ class MeshIntercomService : Service() {
         fun dismissQuickAlertBanner() {
             _uiState.update { it.copy(latestQuickAlert = null) }
         }
+
+        fun dismissActionNotice() {
+            _uiState.update { it.copy(latestActionNotice = null) }
+        }
     }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -217,6 +225,7 @@ class MeshIntercomService : Service() {
 
     private var heartbeatJob: Job? = null
     private var uiSyncJob: Job? = null
+    private var noticeClearJob: Job? = null
     private var wifiLock: WifiManager.WifiLock? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var mediaSession: MediaSessionCompat? = null
@@ -306,7 +315,20 @@ class MeshIntercomService : Service() {
                 val active = hazardEngine.addOrUpdateWaypoint(wp)
                 _uiState.update { it.copy(waypoints = active) }
                 val s = currentStrings()
-                appendEventLog("[PIN] ${wp.senderName}: ${wp.category.label(s)}")
+                val label = wp.category.label(s)
+                appendEventLog("[PIN] ${wp.senderName}: $label")
+                showActionNotice(
+                    ActionNoticeBanner(
+                        title = s.noticePinReceivedTitle(wp.senderName, label),
+                        iconKind = wp.category.iconKind,
+                        tone = if (wp.category.isHazard) NoticeTone.AMBER else NoticeTone.LIVE
+                    )
+                )
+                vibrateNotice()
+                audioController.announceRiderCue(
+                    spokenText = "${wp.senderName}: $label",
+                    risingTone = !wp.category.isHazard
+                )
             },
             onSosAlertReceived = { sos ->
                 val s = currentStrings()
@@ -582,17 +604,46 @@ class MeshIntercomService : Service() {
         val s = currentStrings()
         meshRouter.originateQuickAlert(alertType)
         if (alertType == QuickAlertType.HAZARD_AHEAD && _uiState.value.localGpsFix != null) {
-            handleDropWaypoint(WaypointCategory.POTHOLE)
+            dropWaypointInternal(WaypointCategory.POTHOLE, speakConfirmation = false)
         }
-        audioController.playRisingEarcon()
+        val label = alertType.buttonLabel(s)
+        val tone = if (alertType == QuickAlertType.HAZARD_AHEAD) NoticeTone.DANGER else NoticeTone.AMBER
+        showActionNotice(
+            ActionNoticeBanner(
+                title = s.noticeSentTitle(label),
+                subtitle = if (alertType == QuickAlertType.HAZARD_AHEAD && _uiState.value.localGpsFix == null) {
+                    s.noticeGpsPendingSub
+                } else "",
+                iconKind = alertType.iconKind,
+                tone = tone
+            )
+        )
+        audioController.announceRiderCue(s.ttsOutgoingConfirm(label), risingTone = alertType != QuickAlertType.HAZARD_AHEAD)
         vibrateNotice()
-        appendEventLog("[ALERT] ${alertType.buttonLabel(s)}")
+        appendEventLog("[ALERT] $label")
     }
 
     private fun handleDropWaypoint(category: WaypointCategory) {
+        dropWaypointInternal(category, speakConfirmation = true)
+    }
+
+    private fun dropWaypointInternal(category: WaypointCategory, speakConfirmation: Boolean) {
+        val s = currentStrings()
         val fix = _uiState.value.localGpsFix
         if (fix == null) {
-            appendEventLog("[GPS] ${currentStrings().mapWaitingGpsFix}")
+            appendEventLog("[GPS] ${s.mapWaitingGpsFix}")
+            showActionNotice(
+                ActionNoticeBanner(
+                    title = s.mapWaitingGpsFix,
+                    subtitle = s.noticeGpsPendingSub,
+                    iconKind = category.iconKind,
+                    tone = NoticeTone.AMBER
+                )
+            )
+            if (speakConfirmation) {
+                audioController.announceRiderCue(s.mapWaitingGpsFix, risingTone = false)
+            }
+            vibrateNotice()
             return
         }
         val wp = ConvoyWaypoint(
@@ -610,12 +661,23 @@ class MeshIntercomService : Service() {
         val active = hazardEngine.addOrUpdateWaypoint(wp)
         _uiState.update { it.copy(waypoints = active) }
         meshRouter.originateWaypoint(wp)
-        audioController.playRisingEarcon()
+        val label = category.label(s)
+        if (speakConfirmation) {
+            showActionNotice(
+                ActionNoticeBanner(
+                    title = s.noticePinAddedTitle(label),
+                    iconKind = category.iconKind,
+                    tone = if (category.isHazard) NoticeTone.AMBER else NoticeTone.LIVE
+                )
+            )
+            audioController.announceRiderCue(s.ttsPinDropped(label), risingTone = !category.isHazard)
+        }
         vibrateNotice()
-        appendEventLog("[PIN] ${category.label(currentStrings())}")
+        appendEventLog("[PIN] $label")
     }
 
     private fun handleOutgoingRiderStatus(status: RiderStatusType) {
+        val s = currentStrings()
         val fix = _uiState.value.localGpsFix
         meshRouter.originateRiderStatus(
             status = status,
@@ -623,9 +685,28 @@ class MeshIntercomService : Service() {
             latitude = fix?.latitude,
             longitude = fix?.longitude
         )
-        audioController.playRisingEarcon()
+        val label = status.buttonLabel(s)
+        showActionNotice(
+            ActionNoticeBanner(
+                title = s.noticeSentTitle(label),
+                iconKind = status.iconKind,
+                tone = if (status == RiderStatusType.RIDE_TO_REGROUP) NoticeTone.LIVE else NoticeTone.INFO
+            )
+        )
+        audioController.announceRiderCue(s.ttsOutgoingConfirm(label), risingTone = true)
         vibrateNotice()
-        appendEventLog("[STATUS] ${status.buttonLabel(currentStrings())}")
+        appendEventLog("[STATUS] $label")
+    }
+
+    private fun showActionNotice(notice: ActionNoticeBanner) {
+        noticeClearJob?.cancel()
+        _uiState.update { it.copy(latestActionNotice = notice) }
+        noticeClearJob = serviceScope.launch {
+            delay(4000L)
+            _uiState.update { state ->
+                if (state.latestActionNotice?.id == notice.id) state.copy(latestActionNotice = null) else state
+            }
+        }
     }
 
     private fun handleCancelCrashCountdown() {
@@ -930,7 +1011,8 @@ class MeshIntercomService : Service() {
                 crashCountdown = CrashCountdownUiState(),
                 isMicMuted = false,
                 isRelayConnected = false,
-                latestQuickAlert = null
+                latestQuickAlert = null,
+                latestActionNotice = null
             )
         }
 

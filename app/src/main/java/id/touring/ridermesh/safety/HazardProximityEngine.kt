@@ -21,7 +21,24 @@ class HazardProximityEngine(
         waypoint: ConvoyWaypoint,
         nowEpochSec: Long = System.currentTimeMillis() / 1000L
     ): List<ConvoyWaypoint> {
-        waypointsById[waypoint.waypointId] = waypoint
+        // Auto-merge nearby duplicate hazard/waypoint reports (< 40m, same category)
+        val nearbyEntry = waypointsById.entries.firstOrNull { (id, existing) ->
+            id != waypoint.waypointId &&
+                existing.category == waypoint.category &&
+                GeoMath.haversineMeters(
+                    existing.latitude, existing.longitude,
+                    waypoint.latitude, waypoint.longitude
+                ) <= 40.0
+        }
+        if (nearbyEntry != null) {
+            val existing = nearbyEntry.value
+            waypointsById[nearbyEntry.key] = existing.copy(
+                createdAtEpochSec = maxOf(existing.createdAtEpochSec, waypoint.createdAtEpochSec),
+                confirmCount = existing.confirmCount + 1
+            )
+        } else {
+            waypointsById[waypoint.waypointId] = waypoint
+        }
         return snapshotActive(nowEpochSec)
     }
 

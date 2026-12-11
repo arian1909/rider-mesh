@@ -185,12 +185,15 @@ final class FullDuplexAudioController: ObservableObject {
         if risingTone { playRisingEarcon() } else { playDescendingEarcon() }
         guard isVoiceAlertsFlag, !isPausedForCall else { return }
         let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = AVSpeechSynthesisVoice(
-            language: currentLanguage == .indonesian ? "id-ID" : "en-US"
-        )
-        utterance.rate = 0.52
-        utterance.volume = 0.85
+        let preferredPrefix = currentLanguage == .indonesian ? "id" : "en"
+        let voice = AVSpeechSynthesisVoice(language: currentLanguage == .indonesian ? "id-ID" : "en-US")
+            ?? AVSpeechSynthesisVoice.speechVoices().first { $0.language.lowercased().hasPrefix(preferredPrefix) }
+            ?? AVSpeechSynthesisVoice(language: "en-US")
+        utterance.voice = voice
+        utterance.rate = 0.51
+        utterance.volume = 0.96
         DispatchQueue.main.async {
+            self.speechSynth.usesApplicationAudioSession = true
             self.speechSynth.speak(utterance)
         }
     }

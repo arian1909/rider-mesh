@@ -14,6 +14,7 @@ import android.media.audiofx.NoiseSuppressor
 import android.os.Bundle
 import android.os.Process
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import id.touring.ridermesh.ui.i18n.AppLanguage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,10 +27,17 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
+import kotlin.coroutines.resume
 import kotlin.math.PI
 import kotlin.math.sin
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Coordinates Full-Duplex Capture + Playout + Built-In Auto Wind/Noise Reduction + Earcon/TTS Cues.
@@ -52,9 +60,13 @@ class FullDuplexAudioController(
     private var agc: AutomaticGainControl? = null
 
     private var tts: TextToSpeech? = null
+    @Volatile
     private var ttsReady = false
     private var currentLanguage: AppLanguage = initialLanguage
     private val earconQueue = ConcurrentLinkedQueue<ShortArray>()
+    private val pendingTtsCompletions = ConcurrentHashMap<String, (Boolean) -> Unit>()
+    @Volatile
+    private var pendingCueOnInit: Pair<String, Boolean>? = null
 
     @Volatile
     var isMicMuted: Boolean = false
@@ -81,7 +93,33 @@ class FullDuplexAudioController(
         try {
             tts = TextToSpeech(context.applicationContext) { status ->
                 if (status == TextToSpeech.SUCCESS) {
+                    tts?.setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build()
+                    )
+                    tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                        override fun onStart(utteranceId: String?) {}
+                        override fun onDone(utteranceId: String?) {
+                            if (utteranceId != null) pendingTtsCompletions.remove(utteranceId)?.invoke(true)
+                        }
+
+                        @Deprecated("Deprecated in Java")
+                        override fun onError(utteranceId: String?) {
+                            if (utteranceId != null) pendingTtsCompletions.remove(utteranceId)?.invoke(false)
+                        }
+
+                        override fun onError(utteranceId: String?, errorCode: Int) {
+                            if (utteranceId != null) pendingTtsCompletions.remove(utteranceId)?.invoke(false)
+                        }
+                    })
                     applyTtsLocale(currentLanguage)
+                    val deferred = pendingCueOnInit
+                    pendingCueOnInit = null
+                    if (deferred != null) {
+                        announceRiderCue(deferred.first, risingTone = deferred.second, playEarcon = false)
+                    }
                 }
             }
         } catch (_: Exception) {
@@ -97,17 +135,20 @@ class FullDuplexAudioController(
     private fun applyTtsLocale(language: AppLanguage) {
         val engine = tts ?: return
         try {
-            val targetLocale = if (language == AppLanguage.INDONESIAN) {
-                Locale.forLanguageTag("id-ID")
+            val candidates = if (language == AppLanguage.INDONESIAN) {
+                listOf(Locale.forLanguageTag("id-ID"), Locale("in", "ID"), Locale.getDefault(), Locale.US)
             } else {
-                Locale.US
+                listOf(Locale.US, Locale.ENGLISH, Locale.getDefault())
             }
-            val res = engine.setLanguage(targetLocale)
-            ttsReady = res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED
-            if (!ttsReady) {
-                engine.setLanguage(Locale.US)
-                ttsReady = true
+            var accepted = false
+            for (loc in candidates) {
+                val res = engine.setLanguage(loc)
+                if (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED) {
+                    accepted = true
+                    break
+                }
             }
+            ttsReady = accepted
             engine.setSpeechRate(1.06f)
         } catch (_: Exception) {
             ttsReady = false
@@ -238,7 +279,8 @@ class FullDuplexAudioController(
 
                         if (earconFrame != null) {
                             for (i in 0 until OpusCodecEngine.FRAME_SAMPLES) {
-                                val combined = mixBuf[i].toInt() + earconFrame[i].toInt()
+                                val duckedPeer = (mixBuf[i] * 0.35f).toInt()
+                                val combined = duckedPeer + earconFrame[i].toInt()
                                 mixBuf[i] = combined.coerceIn(-32768, 32767).toShort()
                             }
                             track.write(mixBuf, 0, mixBuf.size)
@@ -282,14 +324,138 @@ class FullDuplexAudioController(
         opusEngine.pushIncomingFrame(peerNodeId, seqNum, opusPayload)
     }
 
-    fun announceRiderCue(spokenText: String, risingTone: Boolean = true) {
-        if (risingTone) playRisingEarcon() else playDescendingEarcon()
-        if (!voiceAlertsEnabled || !ttsReady || pausedByPhoneCall) return
-        val params = Bundle().apply {
-            putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_VOICE_CALL)
-            putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 0.85f)
+    fun announceRiderCue(spokenText: String, risingTone: Boolean = true, playEarcon: Boolean = true) {
+        if (playEarcon) {
+            if (risingTone) playRisingEarcon() else playDescendingEarcon()
         }
-        tts?.speak(spokenText, TextToSpeech.QUEUE_ADD, params, "cue_${System.currentTimeMillis()}")
+        if (!voiceAlertsEnabled || pausedByPhoneCall || spokenText.isBlank()) return
+        val engine = tts
+        if (!ttsReady || engine == null) {
+            pendingCueOnInit = spokenText to risingTone
+            return
+        }
+
+        // Synthesize TTS into a temp WAV and mix directly into the active AudioTrack earconQueue
+        // so voice alerts work reliably across Bluetooth HFP/SCO/A2DP headsets on all Android OEMs.
+        scope.launch(Dispatchers.IO) {
+            val uttId = "konvox_utt_${System.nanoTime()}"
+            val wavFile = File(context.cacheDir, "$uttId.wav")
+            try {
+                val synthOk = withTimeoutOrNull(2200L) {
+                    suspendCancellableCoroutine<Boolean> { cont ->
+                        pendingTtsCompletions[uttId] = { ok ->
+                            if (cont.isActive) cont.resume(ok)
+                        }
+                        cont.invokeOnCancellation { pendingTtsCompletions.remove(uttId) }
+                        val res = engine.synthesizeToFile(spokenText, Bundle(), wavFile, uttId)
+                        if (res != TextToSpeech.SUCCESS) {
+                            pendingTtsCompletions.remove(uttId)
+                            if (cont.isActive) cont.resume(false)
+                        }
+                    }
+                } ?: false
+
+                if (synthOk && wavFile.exists() && wavFile.length() > 44L) {
+                    val resampled = decodeWavTo16kMono(wavFile.readBytes())
+                    if (resampled.isNotEmpty()) {
+                        enqueuePcmSamples(resampled)
+                        return@launch
+                    }
+                }
+            } catch (_: Exception) {
+            } finally {
+                try {
+                    wavFile.delete()
+                } catch (_: Exception) {
+                }
+            }
+
+            // Fallback direct TTS speech if WAV file synthesis failed
+            try {
+                val params = Bundle().apply {
+                    putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)
+                    putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 0.95f)
+                }
+                engine.speak(spokenText, TextToSpeech.QUEUE_ADD, params, "fb_${System.nanoTime()}")
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun enqueuePcmSamples(samples: ShortArray) {
+        var offset = 0
+        while (offset < samples.size) {
+            val chunk = ShortArray(OpusCodecEngine.FRAME_SAMPLES)
+            val copyLen = minOf(OpusCodecEngine.FRAME_SAMPLES, samples.size - offset)
+            System.arraycopy(samples, offset, chunk, 0, copyLen)
+            earconQueue.offer(chunk)
+            offset += OpusCodecEngine.FRAME_SAMPLES
+        }
+    }
+
+    private fun decodeWavTo16kMono(wav: ByteArray): ShortArray {
+        if (wav.size < 44) return ShortArray(0)
+        if (wav[0] != 'R'.code.toByte() || wav[1] != 'I'.code.toByte() || wav[2] != 'F'.code.toByte() || wav[3] != 'F'.code.toByte()) {
+            return ShortArray(0)
+        }
+        val buf = ByteBuffer.wrap(wav).order(ByteOrder.LITTLE_ENDIAN)
+        var pos = 12
+        var sampleRate = OpusCodecEngine.SAMPLE_RATE
+        var channels = 1
+        var bitsPerSample = 16
+        var dataOffset = -1
+        var dataSize = 0
+
+        while (pos + 8 <= wav.size) {
+            val id = String(wav, pos, 4, Charsets.US_ASCII)
+            val chunkLen = buf.getInt(pos + 4).coerceAtLeast(0)
+            val bodyStart = pos + 8
+            if (id == "fmt " && bodyStart + 16 <= wav.size) {
+                val audioFmt = buf.getShort(bodyStart).toInt() and 0xFFFF
+                if (audioFmt != 1) return ShortArray(0)
+                channels = (buf.getShort(bodyStart + 2).toInt() and 0xFFFF).coerceAtLeast(1)
+                sampleRate = buf.getInt(bodyStart + 4).coerceAtLeast(8000)
+                bitsPerSample = buf.getShort(bodyStart + 14).toInt() and 0xFFFF
+            } else if (id == "data") {
+                dataOffset = bodyStart
+                dataSize = minOf(chunkLen, wav.size - bodyStart)
+                break
+            }
+            val padded = if (chunkLen % 2 == 1) chunkLen + 1 else chunkLen
+            pos = bodyStart + padded
+        }
+
+        if (dataOffset < 0 || dataSize <= 0 || bitsPerSample != 16) return ShortArray(0)
+        val bytesPerFrame = channels * 2
+        val srcFrames = dataSize / bytesPerFrame
+        if (srcFrames <= 0) return ShortArray(0)
+
+        val mono = ShortArray(srcFrames)
+        for (i in 0 until srcFrames) {
+            var acc = 0
+            val framePos = dataOffset + i * bytesPerFrame
+            for (ch in 0 until channels) {
+                acc += buf.getShort(framePos + ch * 2).toInt()
+            }
+            mono[i] = (acc / channels).toShort()
+        }
+
+        if (sampleRate == OpusCodecEngine.SAMPLE_RATE) {
+            return mono
+        }
+
+        val outFrames = ((srcFrames.toLong() * OpusCodecEngine.SAMPLE_RATE) / sampleRate).toInt().coerceAtLeast(1)
+        val resampled = ShortArray(outFrames)
+        val ratio = sampleRate.toDouble() / OpusCodecEngine.SAMPLE_RATE.toDouble()
+        for (i in 0 until outFrames) {
+            val srcIdx = i * ratio
+            val i0 = srcIdx.toInt().coerceIn(0, srcFrames - 1)
+            val i1 = (i0 + 1).coerceAtMost(srcFrames - 1)
+            val frac = srcIdx - i0
+            val interp = mono[i0] * (1.0 - frac) + mono[i1] * frac
+            resampled[i] = (interp * 1.15).toInt().coerceIn(-32768, 32767).toShort()
+        }
+        return resampled
     }
 
     fun playMuteToggleTone(muted: Boolean) {

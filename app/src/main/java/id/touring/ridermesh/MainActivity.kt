@@ -1,5 +1,7 @@
 package id.touring.ridermesh
 
+import android.accounts.AccountManager
+import android.app.Activity
 import android.bluetooth.BluetoothAdapter
 import android.content.Intent
 import android.graphics.Color
@@ -117,6 +119,20 @@ class MainActivity : ComponentActivity() {
                     viewModel.refreshSystemReadiness()
                 }
 
+                val gmailPickerLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.StartActivityForResult()
+                ) { result ->
+                    if (result.resultCode == Activity.RESULT_OK) {
+                        val pickedEmail = result.data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)
+                        if (!pickedEmail.isNullOrBlank()) {
+                            viewModel.onDeviceGmailPicked(
+                                pickedEmail,
+                                strings.authPickedGmailInfo(pickedEmail)
+                            )
+                        }
+                    }
+                }
+
                 val lifecycleOwner = LocalLifecycleOwner.current
                 DisposableEffect(lifecycleOwner) {
                     val observer = LifecycleEventObserver { _, event ->
@@ -151,6 +167,7 @@ class MainActivity : ComponentActivity() {
                                 onToggleMute = { viewModel.toggleRideMute() },
                                 onSendQuickAlert = { viewModel.sendQuickAlert(it) },
                                 onDismissAlertBanner = { MeshIntercomService.dismissQuickAlertBanner() },
+                                onDismissActionNotice = { MeshIntercomService.dismissActionNotice() },
                                 onDropWaypoint = { viewModel.dropWaypoint(it) },
                                 onSendRiderStatus = { viewModel.sendRiderStatus(it) },
                                 onTriggerManualSos = { viewModel.triggerManualSos() },
@@ -195,7 +212,20 @@ class MainActivity : ComponentActivity() {
                                         } catch (_: Exception) {
                                         }
                                     } else {
-                                        viewModel.markGoogleSsoUnavailableHint(strings.authGoogleDisabledNote)
+                                        try {
+                                            val pickerIntent = AccountManager.newChooseAccountIntent(
+                                                null,
+                                                null,
+                                                arrayOf("com.google"),
+                                                null,
+                                                null,
+                                                null,
+                                                null
+                                            )
+                                            gmailPickerLauncher.launch(pickerIntent)
+                                        } catch (_: Exception) {
+                                            viewModel.markGoogleSsoUnavailableHint(strings.authNoGmailOnDevice)
+                                        }
                                     }
                                 },
                                 onEmailSignIn = { e, p -> viewModel.signInWithEmail(e, p) },

@@ -144,6 +144,12 @@ struct AppStrings {
     let ttsOutOfRange: (String) -> String
     let ttsRejoined: (String) -> String
     let ttsQuickAlertFrom: (String, String) -> String
+    let ttsOutgoingConfirm: (String) -> String
+    let ttsPinDropped: (String) -> String
+    let noticeSentTitle: (String) -> String
+    let noticePinAddedTitle: (String) -> String
+    let noticePinReceivedTitle: (String, String) -> String
+    let noticeGpsPendingSub: String
     // v2.0 Auth & Cloud Registration
     let authHeadline: String
     let authSubheadline: String
@@ -178,13 +184,18 @@ struct AppStrings {
     let regGuestLocalBadge: String
     let editRegistrationBtn: String
     let signOutBtn: String
-    // v2.0 Hybrid Map, Radar, Hazards, Status & SOS
+    // v2.0 Hybrid Map, Cockpit, Hazards, Status & SOS
     let tabIntercom: String
     let tabMapRadar: String
+    let tabCockpit: String
+    let tabConvoySetup: String
     let transportHybridLive: String
     let transportMeshOnly: String
-    let mapViewModeTile: String
-    let mapViewModeRadar: String
+    let mapHeadingUpBtn: String
+    let mapNorthUpBtn: String
+    let mapExpandBtn: String
+    let mapCompactBtn: String
+    let focusSelfChip: String
     let mapFollowBtn: String
     let mapFitAllBtn: String
     let mapCacheAreaBtn: String
@@ -242,7 +253,7 @@ struct AppStrings {
         testMicDetected: "Suara vokal jernih terdeteksi — siap bicara!",
         testMicFiltering: "Hening — deru angin & bising disaring otomatis",
         createConvoyTitle: "BUAT ROMBONGAN TOURING",
-        createConvoySubtitle: "Buka Interkom Offline, Peta Live & Radar Kompas, Pin Bahaya & Crash SOS",
+        createConvoySubtitle: "Buka Interkom Offline, Peta Live Konvoi, Pin Bahaya & Crash SOS",
         chipBikes: "Mesh Multi-Rider",
         chipFullDuplex: "Open Mic 2-Arah",
         chipOffline: "Kebal Blankspot",
@@ -328,6 +339,12 @@ struct AppStrings {
         ttsOutOfRange: { name in "\(name) keluar jangkauan" },
         ttsRejoined: { name in "\(name) tersambung kembali" },
         ttsQuickAlertFrom: { sender, msg in "Pesan dari \(sender), \(msg)" },
+        ttsOutgoingConfirm: { msg in "Mengirim \(msg)" },
+        ttsPinDropped: { cat in "Pin \(cat) ditambahkan di peta" },
+        noticeSentTitle: { title in "Terkirim ke Rombongan: \(title)" },
+        noticePinAddedTitle: { cat in "Pin Ditambahkan: \(cat)" },
+        noticePinReceivedTitle: { sender, cat in "Pin dari \(sender): \(cat)" },
+        noticeGpsPendingSub: "Menunggu kunci GPS — pastikan di luar ruangan / lokasi aktif.",
         authHeadline: "Masuk & Registrasi Rider",
         authSubheadline: "Simpan profil motor & kontak darurat SOS sekali saja. Tetap aktif di blankspot tanpa internet.",
         authGoogleSsoBtn: "Lanjutkan dengan Google",
@@ -362,11 +379,16 @@ struct AppStrings {
         editRegistrationBtn: "Data Registrasi & SOS",
         signOutBtn: "Keluar Akun",
         tabIntercom: "INTERKOM",
-        tabMapRadar: "PETA & RADAR",
+        tabMapRadar: "PETA KONVOI",
+        tabCockpit: "KOKPIT & PETA",
+        tabConvoySetup: "TIM & OPSI",
         transportHybridLive: "MESH + RELAY 4G",
         transportMeshOnly: "100% OFFLINE MESH",
-        mapViewModeTile: "PETA LIVE",
-        mapViewModeRadar: "RADAR KOMPAS",
+        mapHeadingUpBtn: "Arah Motor",
+        mapNorthUpBtn: "Utara",
+        mapExpandBtn: "Perluas",
+        mapCompactBtn: "Ringkas",
+        focusSelfChip: "Saya",
         mapFollowBtn: "Ikuti",
         mapFitAllBtn: "Semua",
         mapCacheAreaBtn: "Cache Area",
@@ -511,6 +533,12 @@ struct AppStrings {
         ttsOutOfRange: { name in "\(name) is out of range" },
         ttsRejoined: { name in "\(name) reconnected" },
         ttsQuickAlertFrom: { sender, msg in "Alert from \(sender), \(msg)" },
+        ttsOutgoingConfirm: { msg in "Sending \(msg)" },
+        ttsPinDropped: { cat in "\(cat) pinned on map" },
+        noticeSentTitle: { title in "Broadcast to Convoy: \(title)" },
+        noticePinAddedTitle: { cat in "Pin Dropped: \(cat)" },
+        noticePinReceivedTitle: { sender, cat in "Pin from \(sender): \(cat)" },
+        noticeGpsPendingSub: "Waiting for GPS lock — keep Location ON outdoors.",
         authHeadline: "Rider Sign In & Registration",
         authSubheadline: "Save your bike profile & SOS contact once. Stays active offline in zero-signal blankspots.",
         authGoogleSsoBtn: "Continue with Google",
@@ -545,11 +573,16 @@ struct AppStrings {
         editRegistrationBtn: "Registration & SOS Info",
         signOutBtn: "Sign Out",
         tabIntercom: "INTERCOM",
-        tabMapRadar: "MAP & RADAR",
+        tabMapRadar: "CONVOY MAP",
+        tabCockpit: "COCKPIT & MAP",
+        tabConvoySetup: "CONVOY & SETUP",
         transportHybridLive: "MESH + 4G RELAY",
         transportMeshOnly: "100% OFFLINE MESH",
-        mapViewModeTile: "LIVE MAP",
-        mapViewModeRadar: "COMPASS RADAR",
+        mapHeadingUpBtn: "Heading",
+        mapNorthUpBtn: "North",
+        mapExpandBtn: "Expand",
+        mapCompactBtn: "Compact",
+        focusSelfChip: "Me",
         mapFollowBtn: "Follow",
         mapFitAllBtn: "Fit All",
         mapCacheAreaBtn: "Cache Area",

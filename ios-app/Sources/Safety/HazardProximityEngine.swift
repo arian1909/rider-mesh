@@ -22,7 +22,31 @@ final class HazardProximityEngine {
         nowEpochSec: Int64 = Int64(Date().timeIntervalSince1970)
     ) -> [ConvoyWaypoint] {
         lock.lock()
-        waypointsById[waypoint.waypointId] = waypoint
+        if let nearbyKey = waypointsById.first(where: { key, existing in
+            key != waypoint.waypointId &&
+                existing.category == waypoint.category &&
+                GeoMath.haversineMeters(
+                    lat1: existing.latitude, lon1: existing.longitude,
+                    lat2: waypoint.latitude, lon2: waypoint.longitude
+                ) <= 40.0
+        })?.key, var existing = waypointsById[nearbyKey] {
+            existing = ConvoyWaypoint(
+                waypointId: existing.waypointId,
+                originNodeId: existing.originNodeId,
+                senderName: existing.senderName,
+                category: existing.category,
+                latitude: existing.latitude,
+                longitude: existing.longitude,
+                headingDeg: existing.headingDeg,
+                ttlMinutes: max(existing.ttlMinutes, waypoint.ttlMinutes),
+                createdAtEpochSec: max(existing.createdAtEpochSec, waypoint.createdAtEpochSec),
+                label: existing.label,
+                confirmCount: existing.confirmCount + 1
+            )
+            waypointsById[nearbyKey] = existing
+        } else {
+            waypointsById[waypoint.waypointId] = waypoint
+        }
         let active = pruneExpiredLocked(nowEpochSec: nowEpochSec)
         lock.unlock()
         return active

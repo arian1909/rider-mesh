@@ -38,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -95,6 +96,12 @@ fun AuthAndRegistrationScreen(
     var emailInput by remember { mutableStateOf(verifiedEmail) }
     var passwordInput by remember { mutableStateOf("") }
     var otpInput by remember { mutableStateOf("") }
+
+    LaunchedEffect(verifiedEmail) {
+        if (verifiedEmail.isNotBlank() && emailInput != verifiedEmail) {
+            emailInput = verifiedEmail
+        }
+    }
 
     var regName by remember(initialName) { mutableStateOf(initialName) }
     var regBike by remember(initialBike) { mutableStateOf(initialBike) }
@@ -285,43 +292,60 @@ fun AuthAndRegistrationScreen(
                                 }
                             }
                         } else {
-                            if (googleProviderEnabled == true) {
-                                OutlinedButton(
-                                    onClick = onStartGoogleSso,
-                                    enabled = !isBusy,
-                                    shape = RoundedCornerShape(14.dp),
-                                    border = BorderStroke(1.2.dp, p.accentSilver),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(50.dp)
-                                ) {
-                                    KonvoxVectorIcon(
-                                        kind = KonvoxIconKind.GOOGLE_G,
-                                        tint = p.textPrimary,
-                                        size = 18.dp
-                                    )
-                                    Spacer(Modifier.width(10.dp))
-                                    Text(
-                                        text = strings.authGoogleSsoBtn,
-                                        color = p.textPrimary,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1
-                                    )
-                                }
+                            OutlinedButton(
+                                onClick = onStartGoogleSso,
+                                enabled = !isBusy,
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.2.dp, p.accentSilver),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(50.dp)
+                            ) {
+                                KonvoxVectorIcon(
+                                    kind = KonvoxIconKind.GOOGLE_G,
+                                    tint = p.textPrimary,
+                                    size = 18.dp
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = if (googleProviderEnabled == true) {
+                                        strings.authGoogleSsoBtn
+                                    } else {
+                                        strings.authPickGmailDeviceBtn
+                                    },
+                                    color = p.textPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
 
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                HorizontalDivider(modifier = Modifier.weight(1f), color = p.cardBorder)
+                                Text(
+                                    text = strings.authOrEmailDivider,
+                                    color = p.textSecondary,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 8.dp)
+                                )
+                                HorizontalDivider(modifier = Modifier.weight(1f), color = p.cardBorder)
+                            }
+
+                            if (!authInfoMessage.isNullOrBlank()) {
+                                Surface(
+                                    color = p.tacticalGreenBg,
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, p.liveTactical.copy(alpha = 0.55f))
                                 ) {
-                                    HorizontalDivider(modifier = Modifier.weight(1f), color = p.cardBorder)
                                     Text(
-                                        text = strings.authOrEmailDivider,
-                                        color = p.textSecondary,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 8.dp)
+                                        text = authInfoMessage,
+                                        color = p.liveTactical,
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.padding(10.dp)
                                     )
-                                    HorizontalDivider(modifier = Modifier.weight(1f), color = p.cardBorder)
                                 }
                             }
 

@@ -53,6 +53,7 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
     @Published var waypoints: [ConvoyWaypoint] = []
     @Published var activeSosAlert: SosAlertEvent? = nil
     @Published var latestStatusBanner: RiderStatusBanner? = nil
+    @Published var latestActionNotice: ActionNoticeBanner? = nil
     @Published var crashCountdown = CrashCountdownUiState()
     @Published var tileCacheRevision: Int = 0
     @Published var isCachingArea: Bool = false
@@ -75,6 +76,7 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
     private var webAuthSession: ASWebAuthenticationSession?
     private var pendingPkceVerifier: String?
     private var heartbeatTimer: Timer?
+    private var noticeWorkItem: DispatchWorkItem?
     private var sweepTickCount = 0
     private var cancellables = Set<AnyCancellable>()
 
@@ -218,10 +220,20 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
                 guard let self else { return }
                 let active = self.hazardEngine.addOrUpdateWaypoint(wp)
                 let s = self.strings
+                let label = wp.category.label(s)
                 DispatchQueue.main.async {
                     self.waypoints = active
-                    self.appendEventLog("[PIN] \(wp.senderName): \(wp.category.label(s))")
+                    self.appendEventLog("[PIN] \(wp.senderName): \(label)")
+                    self.showActionNotice(
+                        ActionNoticeBanner(
+                            id: OpusCodecEngine.currentTimeMs(),
+                            title: s.noticePinReceivedTitle(wp.senderName, label),
+                            iconKind: wp.category.iconKind,
+                            tone: wp.category.isHazard ? .amber : .live
+                        )
+                    )
                 }
+                self.audioController.announceRiderCue("\(wp.senderName): \(label)", risingTone: !wp.category.isHazard)
             },
             onSosAlertReceived: { [weak self] sos in
                 guard let self else { return }
@@ -764,6 +776,7 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
         latestStatusBanner = nil
         isMicMuted = false
         latestQuickAlert = nil
+        latestActionNotice = nil
         refreshPermissionsAndScan()
     }
 
@@ -777,15 +790,41 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
     func sendQuickAlert(_ alert: QuickAlertType) {
         meshRouter.originateQuickAlert(alert)
         if alert == .hazardAhead && localGpsFix != nil {
-            dropWaypoint(.pothole)
+            dropWaypointInternal(.pothole, speakConfirmation: false)
         }
-        audioController.playRisingEarcon()
-        appendEventLog("[ALERT] \(alert.buttonLabel(strings))")
+        let label = alert.buttonLabel(strings)
+        showActionNotice(
+            ActionNoticeBanner(
+                id: OpusCodecEngine.currentTimeMs(),
+                title: strings.noticeSentTitle(label),
+                subtitle: (alert == .hazardAhead && localGpsFix == nil) ? strings.noticeGpsPendingSub : "",
+                iconKind: alert.iconKind,
+                tone: alert == .hazardAhead ? .danger : .amber
+            )
+        )
+        audioController.announceRiderCue(strings.ttsOutgoingConfirm(label), risingTone: alert != .hazardAhead)
+        appendEventLog("[ALERT] \(label)")
     }
 
     func dropWaypoint(_ category: WaypointCategory) {
+        dropWaypointInternal(category, speakConfirmation: true)
+    }
+
+    private func dropWaypointInternal(_ category: WaypointCategory, speakConfirmation: Bool) {
         guard let fix = localGpsFix else {
             appendEventLog("[GPS] \(strings.mapWaitingGpsFix)")
+            showActionNotice(
+                ActionNoticeBanner(
+                    id: OpusCodecEngine.currentTimeMs(),
+                    title: strings.mapWaitingGpsFix,
+                    subtitle: strings.noticeGpsPendingSub,
+                    iconKind: category.iconKind,
+                    tone: .amber
+                )
+            )
+            if speakConfirmation {
+                audioController.announceRiderCue(strings.mapWaitingGpsFix, risingTone: false)
+            }
             return
         }
         let wp = ConvoyWaypoint(
@@ -802,8 +841,19 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
         )
         waypoints = hazardEngine.addOrUpdateWaypoint(wp)
         meshRouter.originateWaypoint(wp)
-        audioController.playRisingEarcon()
-        appendEventLog("[PIN] \(category.label(strings))")
+        let label = category.label(strings)
+        if speakConfirmation {
+            showActionNotice(
+                ActionNoticeBanner(
+                    id: OpusCodecEngine.currentTimeMs(),
+                    title: strings.noticePinAddedTitle(label),
+                    iconKind: category.iconKind,
+                    tone: category.isHazard ? .amber : .live
+                )
+            )
+            audioController.announceRiderCue(strings.ttsPinDropped(label), risingTone: !category.isHazard)
+        }
+        appendEventLog("[PIN] \(label)")
     }
 
     func sendRiderStatus(_ status: RiderStatusType) {
@@ -813,8 +863,31 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
             latitude: localGpsFix?.latitude,
             longitude: localGpsFix?.longitude
         )
-        audioController.playRisingEarcon()
-        appendEventLog("[STATUS] \(status.buttonLabel(strings))")
+        let label = status.buttonLabel(strings)
+        showActionNotice(
+            ActionNoticeBanner(
+                id: OpusCodecEngine.currentTimeMs(),
+                title: strings.noticeSentTitle(label),
+                iconKind: status.iconKind,
+                tone: status == .rideToRegroup ? .live : .info
+            )
+        )
+        audioController.announceRiderCue(strings.ttsOutgoingConfirm(label), risingTone: true)
+        appendEventLog("[STATUS] \(label)")
+    }
+
+    func dismissActionNotice() { latestActionNotice = nil }
+
+    private func showActionNotice(_ notice: ActionNoticeBanner) {
+        noticeWorkItem?.cancel()
+        latestActionNotice = notice
+        let work = DispatchWorkItem { [weak self] in
+            if self?.latestActionNotice?.id == notice.id {
+                self?.latestActionNotice = nil
+            }
+        }
+        noticeWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4.0, execute: work)
     }
 
     func cancelCrashCountdown() {

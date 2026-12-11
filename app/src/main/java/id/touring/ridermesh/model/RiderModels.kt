@@ -94,7 +94,8 @@ data class ConvoyWaypoint(
     val headingDeg: Float?,
     val ttlMinutes: Int,
     val createdAtEpochSec: Long,
-    val label: String = ""
+    val label: String = "",
+    val confirmCount: Int = 1
 )
 
 enum class SosStateType(val code: Byte) {
@@ -213,4 +214,19 @@ data class IncomingQuickAlert(
     val senderName: String,
     val alertType: QuickAlertType,
     val timestampMs: Long = System.currentTimeMillis()
+)
+
+enum class NoticeTone {
+    INFO,
+    LIVE,
+    AMBER,
+    DANGER
+}
+
+data class ActionNoticeBanner(
+    val id: Long = System.currentTimeMillis(),
+    val title: String,
+    val subtitle: String = "",
+    val iconKind: KonvoxIconKind = KonvoxIconKind.TACTICAL_MAP,
+    val tone: NoticeTone = NoticeTone.INFO
 )

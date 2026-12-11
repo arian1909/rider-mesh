@@ -108,6 +108,7 @@ struct ConvoyWaypoint: Identifiable, Equatable {
     let ttlMinutes: Int
     let createdAtEpochSec: Int64
     var label: String = ""
+    var confirmCount: Int = 1
 }
 
 enum SosStateType: UInt8 {
@@ -239,4 +240,19 @@ struct IncomingQuickAlert: Identifiable, Equatable {
     let senderName: String
     let alertType: QuickAlertType
     let timestampMs: Int64
+}
+
+enum NoticeTone: Equatable {
+    case info
+    case live
+    case amber
+    case danger
+}
+
+struct ActionNoticeBanner: Identifiable, Equatable {
+    let id: Int64
+    let title: String
+    var subtitle: String = ""
+    var iconKind: KonvoxIconKind = .tacticalMap
+    var tone: NoticeTone = .info
 }
