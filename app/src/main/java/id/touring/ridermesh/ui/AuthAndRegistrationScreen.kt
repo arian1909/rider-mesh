@@ -33,6 +33,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -71,6 +72,7 @@ fun AuthAndRegistrationScreen(
     verifiedEmail: String,
     googleProviderEnabled: Boolean?,
     authErrorMessage: String?,
+    authInfoMessage: String?,
     initialName: String,
     initialBike: String,
     initialBloodType: String,
@@ -81,6 +83,9 @@ fun AuthAndRegistrationScreen(
     onEmailSignIn: (String, String) -> Unit,
     onEmailSignUp: (String, String) -> Unit,
     onVerifyOtp: (String, String) -> Unit,
+    onRetryConfirmedSignIn: (String) -> Unit,
+    onResendVerification: (String) -> Unit,
+    onClearAuthFeedback: () -> Unit,
     onCancelOtp: () -> Unit,
     onContinueGuestOffline: () -> Unit,
     onSaveRegistration: (name: String, bike: String, bloodType: String, emergencyContact: String) -> Unit
@@ -95,6 +100,16 @@ fun AuthAndRegistrationScreen(
     var regBike by remember(initialBike) { mutableStateOf(initialBike) }
     var regBlood by remember(initialBloodType) { mutableStateOf(initialBloodType.ifBlank { "-" }) }
     var regEmergency by remember(initialEmergencyContact) { mutableStateOf(initialEmergencyContact) }
+
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedTextColor = p.textPrimary,
+        unfocusedTextColor = p.textPrimary,
+        focusedBorderColor = p.accentSilver,
+        unfocusedBorderColor = p.cardBorder,
+        focusedLabelColor = p.accentSilver,
+        unfocusedLabelColor = p.textSecondary,
+        cursorColor = p.accentPrimary
+    )
 
     Box(
         modifier = Modifier
@@ -118,6 +133,7 @@ fun AuthAndRegistrationScreen(
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     KonvoxWordmark(fontSize = 22.sp, color = p.textPrimary, spurColor = p.accentSilver)
+                    Spacer(Modifier.height(3.dp))
                     Text(
                         text = strings.appTagline,
                         color = p.textSecondary,
@@ -201,8 +217,37 @@ fun AuthAndRegistrationScreen(
                                 label = { Text(strings.authOtpCodeLabel) },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                colors = fieldColors,
                                 modifier = Modifier.fillMaxWidth()
                             )
+                            if (!authInfoMessage.isNullOrBlank()) {
+                                Surface(
+                                    color = p.tacticalGreenBg,
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, p.liveTactical.copy(alpha = 0.5f))
+                                ) {
+                                    Text(
+                                        text = authInfoMessage,
+                                        color = p.liveTactical,
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.padding(10.dp)
+                                    )
+                                }
+                            }
+                            if (!authErrorMessage.isNullOrBlank()) {
+                                Surface(
+                                    color = p.dangerSoftBg,
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, p.dangerTactical.copy(alpha = 0.6f))
+                                ) {
+                                    Text(
+                                        text = authErrorMessage,
+                                        color = p.dangerTactical,
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.padding(10.dp)
+                                    )
+                                }
+                            }
                             Button(
                                 onClick = { onVerifyOtp(awaitingOtpForEmail, otpInput) },
                                 enabled = !isBusy && otpInput.trim().length >= 6,
@@ -217,63 +262,67 @@ fun AuthAndRegistrationScreen(
                             ) {
                                 Text(strings.authOtpVerifyBtn, fontWeight = FontWeight.ExtraBold)
                             }
-                            TextButton(onClick = onCancelOtp) {
-                                Text(strings.cancelBtn, color = p.textSecondary)
-                            }
-                        } else {
-                            // Google SSO Button
                             OutlinedButton(
-                                onClick = onStartGoogleSso,
+                                onClick = { onRetryConfirmedSignIn(awaitingOtpForEmail) },
                                 enabled = !isBusy,
                                 shape = RoundedCornerShape(14.dp),
-                                border = BorderStroke(1.2.dp, p.accentSilver),
+                                border = BorderStroke(1.dp, p.cardBorder),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(50.dp)
+                                    .height(46.dp)
                             ) {
-                                KonvoxVectorIcon(
-                                    kind = KonvoxIconKind.GOOGLE_G,
-                                    tint = p.textPrimary,
-                                    size = 18.dp
-                                )
-                                Spacer(Modifier.width(10.dp))
-                                Text(
-                                    text = strings.authGoogleSsoBtn,
-                                    color = p.textPrimary,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1
-                                )
+                                Text(strings.authOtpAlreadyConfirmedBtn, color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
                             }
-
-                            if (googleProviderEnabled == false) {
-                                Surface(
-                                    color = p.bronzeSoftBg,
-                                    shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(1.dp, p.amberTactical.copy(alpha = 0.5f))
-                                ) {
-                                    Text(
-                                        text = strings.authGoogleDisabledNote,
-                                        color = p.amberTactical,
-                                        fontSize = 11.sp,
-                                        lineHeight = 16.sp,
-                                        modifier = Modifier.padding(10.dp)
-                                    )
-                                }
-                            }
-
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                HorizontalDivider(modifier = Modifier.weight(1f), color = p.cardBorder)
-                                Text(
-                                    text = strings.authOrEmailDivider,
-                                    color = p.textSecondary,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 8.dp)
-                                )
-                                HorizontalDivider(modifier = Modifier.weight(1f), color = p.cardBorder)
+                                TextButton(onClick = { onResendVerification(awaitingOtpForEmail) }, enabled = !isBusy) {
+                                    Text(strings.authOtpResendBtn, color = p.accentSilver, fontSize = 12.sp)
+                                }
+                                TextButton(onClick = onCancelOtp) {
+                                    Text(strings.cancelBtn, color = p.textSecondary, fontSize = 12.sp)
+                                }
+                            }
+                        } else {
+                            if (googleProviderEnabled == true) {
+                                OutlinedButton(
+                                    onClick = onStartGoogleSso,
+                                    enabled = !isBusy,
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(1.2.dp, p.accentSilver),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(50.dp)
+                                ) {
+                                    KonvoxVectorIcon(
+                                        kind = KonvoxIconKind.GOOGLE_G,
+                                        tint = p.textPrimary,
+                                        size = 18.dp
+                                    )
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(
+                                        text = strings.authGoogleSsoBtn,
+                                        color = p.textPrimary,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    HorizontalDivider(modifier = Modifier.weight(1f), color = p.cardBorder)
+                                    Text(
+                                        text = strings.authOrEmailDivider,
+                                        color = p.textSecondary,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 8.dp)
+                                    )
+                                    HorizontalDivider(modifier = Modifier.weight(1f), color = p.cardBorder)
+                                }
                             }
 
                             Row(
@@ -291,7 +340,10 @@ fun AuthAndRegistrationScreen(
                                             .weight(1f)
                                             .clip(RoundedCornerShape(9.dp))
                                             .background(if (selected) p.accentPrimary else androidx.compose.ui.graphics.Color.Transparent)
-                                            .clickable { isSignUpMode = tabIsSignUp }
+                                            .clickable {
+                                                isSignUpMode = tabIsSignUp
+                                                onClearAuthFeedback()
+                                            }
                                             .padding(vertical = 8.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -307,18 +359,26 @@ fun AuthAndRegistrationScreen(
 
                             OutlinedTextField(
                                 value = emailInput,
-                                onValueChange = { emailInput = it },
+                                onValueChange = {
+                                    emailInput = it
+                                    if (!authErrorMessage.isNullOrBlank()) onClearAuthFeedback()
+                                },
                                 label = { Text(strings.authEmailLabel) },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                                colors = fieldColors,
                                 modifier = Modifier.fillMaxWidth()
                             )
                             OutlinedTextField(
                                 value = passwordInput,
-                                onValueChange = { passwordInput = it },
+                                onValueChange = {
+                                    passwordInput = it
+                                    if (!authErrorMessage.isNullOrBlank()) onClearAuthFeedback()
+                                },
                                 label = { Text(strings.authPasswordLabel) },
                                 singleLine = true,
                                 visualTransformation = PasswordVisualTransformation(),
+                                colors = fieldColors,
                                 modifier = Modifier.fillMaxWidth()
                             )
 
@@ -452,6 +512,7 @@ fun AuthAndRegistrationScreen(
                             onValueChange = { regName = it },
                             label = { Text(strings.regNameLabel) },
                             singleLine = true,
+                            colors = fieldColors,
                             modifier = Modifier.fillMaxWidth()
                         )
                         OutlinedTextField(
@@ -459,6 +520,7 @@ fun AuthAndRegistrationScreen(
                             onValueChange = { regBike = it },
                             label = { Text(strings.regBikeLabel) },
                             singleLine = true,
+                            colors = fieldColors,
                             modifier = Modifier.fillMaxWidth()
                         )
 
@@ -506,6 +568,7 @@ fun AuthAndRegistrationScreen(
                             label = { Text(strings.regEmergencyContactLabel) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                            colors = fieldColors,
                             modifier = Modifier.fillMaxWidth()
                         )
 

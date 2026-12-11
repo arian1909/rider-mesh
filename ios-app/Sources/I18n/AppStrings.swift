@@ -160,6 +160,9 @@ struct AppStrings {
     let authOtpDesc: String
     let authOtpCodeLabel: String
     let authOtpVerifyBtn: String
+    let authOtpAlreadyConfirmedBtn: String
+    let authOtpResendBtn: String
+    let authEmailResentNote: String
     let authGuestModeBtn: String
     let authGuestModeHint: String
     let authInvalidCredentials: String
@@ -327,8 +330,8 @@ struct AppStrings {
         ttsQuickAlertFrom: { sender, msg in "Pesan dari \(sender), \(msg)" },
         authHeadline: "Masuk & Registrasi Rider",
         authSubheadline: "Simpan profil motor & kontak darurat SOS sekali saja. Tetap aktif di blankspot tanpa internet.",
-        authGoogleSsoBtn: "Lanjutkan dengan Google (Gmail SSO)",
-        authGoogleDisabledNote: "Google SSO belum diaktifkan di proyek Supabase. Gunakan Login / Daftar Gmail di bawah, atau aktifkan Google OAuth di Dashboard Supabase.",
+        authGoogleSsoBtn: "Lanjutkan dengan Google",
+        authGoogleDisabledNote: "Login Google cepat sedang tidak tersedia. Silakan masuk atau daftar langsung memakai email di bawah.",
         authOrEmailDivider: "ATAU PAKAI EMAIL GMAIL",
         authSignInTab: "Masuk",
         authSignUpTab: "Daftar Baru",
@@ -336,10 +339,13 @@ struct AppStrings {
         authPasswordLabel: "Kata Sandi (min. 6 karakter)",
         authSignInBtn: "Masuk Akun",
         authSignUpBtn: "Daftar Akun",
-        authOtpTitle: "Verifikasi Kode OTP Email",
-        authOtpDesc: "Masukkan kode OTP 6 digit yang dikirim ke Gmail Anda.",
+        authOtpTitle: "Verifikasi Akun Email",
+        authOtpDesc: "Cek inbox/spam Gmail Anda — masukkan kode OTP 6 digit atau klik tautan konfirmasi yang dikirim, lalu ketuk tombol di bawah.",
         authOtpCodeLabel: "Kode OTP 6 Digit",
         authOtpVerifyBtn: "Verifikasi OTP",
+        authOtpAlreadyConfirmedBtn: "Sudah Klik Verifikasi? Masuk Sekarang",
+        authOtpResendBtn: "Kirim Ulang Email Verifikasi",
+        authEmailResentNote: "Email verifikasi baru sudah dikirim ke Gmail Anda.",
         authGuestModeBtn: "Masuk Cepat Offline (Tanpa Sinyal)",
         authGuestModeHint: "Khusus area blankspot. Data hanya disimpan di iPhone.",
         authInvalidCredentials: "Email atau kata sandi belum cocok.",
@@ -507,8 +513,8 @@ struct AppStrings {
         ttsQuickAlertFrom: { sender, msg in "Alert from \(sender), \(msg)" },
         authHeadline: "Rider Sign In & Registration",
         authSubheadline: "Save your bike profile & SOS contact once. Stays active offline in zero-signal blankspots.",
-        authGoogleSsoBtn: "Continue with Google (Gmail SSO)",
-        authGoogleDisabledNote: "Google OAuth is not enabled on this Supabase project yet. Use Gmail Sign In / Sign Up below, or enable Google OAuth in Supabase Dashboard.",
+        authGoogleSsoBtn: "Continue with Google",
+        authGoogleDisabledNote: "Quick Google Sign-In is currently unavailable. Please sign in or create an account below.",
         authOrEmailDivider: "OR USE GMAIL ACCOUNT",
         authSignInTab: "Sign In",
         authSignUpTab: "Create Account",
@@ -516,10 +522,13 @@ struct AppStrings {
         authPasswordLabel: "Password (min. 6 chars)",
         authSignInBtn: "Sign In",
         authSignUpBtn: "Register Account",
-        authOtpTitle: "Verify Email OTP Code",
-        authOtpDesc: "Enter the 6-digit verification code sent to your Gmail.",
+        authOtpTitle: "Verify Your Email",
+        authOtpDesc: "Check your Gmail inbox or spam — enter the 6-digit code or open the verification link, then confirm below.",
         authOtpCodeLabel: "6-Digit OTP Code",
         authOtpVerifyBtn: "Verify OTP",
+        authOtpAlreadyConfirmedBtn: "Already Verified? Sign In Now",
+        authOtpResendBtn: "Resend Verification Email",
+        authEmailResentNote: "A fresh verification email was sent to your inbox.",
         authGuestModeBtn: "Quick Offline Guest Mode (No Signal)",
         authGuestModeHint: "Emergency bypass for blankspot meetups. Stored on device.",
         authInvalidCredentials: "Invalid email or password.",

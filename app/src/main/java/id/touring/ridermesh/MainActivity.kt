@@ -88,6 +88,7 @@ class MainActivity : ComponentActivity() {
                 val awaitingOtpEmail by viewModel.awaitingOtpEmail.collectAsState()
                 val googleProviderEnabled by viewModel.googleProviderEnabled.collectAsState()
                 val authErrorMessage by viewModel.authErrorMessage.collectAsState()
+                val authInfoMessage by viewModel.authInfoMessage.collectAsState()
 
                 val lobbyGear by viewModel.lobbyAudioGear.collectAsState()
                 val isMicTesting by viewModel.isMicPreviewRunning.collectAsState()
@@ -179,6 +180,7 @@ class MainActivity : ComponentActivity() {
                                 verifiedEmail = verifiedEmail,
                                 googleProviderEnabled = googleProviderEnabled,
                                 authErrorMessage = authErrorMessage,
+                                authInfoMessage = authInfoMessage,
                                 initialName = riderName,
                                 initialBike = bikeLabel,
                                 initialBloodType = bloodType,
@@ -199,6 +201,9 @@ class MainActivity : ComponentActivity() {
                                 onEmailSignIn = { e, p -> viewModel.signInWithEmail(e, p) },
                                 onEmailSignUp = { e, p -> viewModel.signUpWithEmail(e, p) },
                                 onVerifyOtp = { e, c -> viewModel.verifyOtp(e, c) },
+                                onRetryConfirmedSignIn = { e -> viewModel.retrySignInAfterOtp(e) },
+                                onResendVerification = { e -> viewModel.resendSignupEmail(e, strings.authEmailResentNote) },
+                                onClearAuthFeedback = { viewModel.clearAuthFeedback() },
                                 onCancelOtp = { viewModel.cancelOtpFlow() },
                                 onContinueGuestOffline = { viewModel.continueAsOfflineGuest() },
                                 onSaveRegistration = { n, b, blood, emerg ->

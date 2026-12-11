@@ -71,13 +71,25 @@ object SupabaseAuthClient {
     }
 
     fun extractAuthCodeFromCallback(callbackUri: String): String? {
-        val queryPart = callbackUri.substringAfter("?", "")
-        if (queryPart.isNotBlank()) {
-            val cleanQuery = queryPart.substringBefore("#")
-            for (pair in cleanQuery.split("&")) {
+        return extractQueryParam(callbackUri, "code")
+    }
+
+    fun extractOAuthErrorFromCallback(callbackUri: String): String? {
+        val raw = extractQueryParam(callbackUri, "error_description")
+            ?: extractQueryParam(callbackUri, "error")
+            ?: return null
+        return sanitizeErrorMessage(raw, "Sign-in was cancelled or unavailable.")
+    }
+
+    private fun extractQueryParam(uri: String, key: String): String? {
+        val queryPart = uri.substringAfter("?", "")
+        val hashPart = uri.substringAfter("#", "")
+        for (segment in listOf(queryPart.substringBefore("#"), hashPart)) {
+            if (segment.isBlank()) continue
+            for (pair in segment.split("&")) {
                 val kv = pair.split("=", limit = 2)
-                if (kv.size == 2 && kv[0] == "code" && kv[1].isNotBlank()) {
-                    return java.net.URLDecoder.decode(kv[1], "UTF-8")
+                if (kv.size == 2 && kv[0] == key && kv[1].isNotBlank()) {
+                    return runCatching { java.net.URLDecoder.decode(kv[1], "UTF-8") }.getOrNull() ?: kv[1]
                 }
             }
         }
@@ -127,6 +139,19 @@ object SupabaseAuthClient {
             .toString()
         val resp = httpRequest("POST", "$PROJECT_URL/auth/v1/verify", body, null)
         return parseSessionResponse(resp, fallbackEmail = email.trim(), provider = "email")
+    }
+
+    fun resendSignupConfirmation(email: String): AuthActionResult<Unit> {
+        val body = JSONObject()
+            .put("type", "signup")
+            .put("email", email.trim())
+            .toString()
+        val resp = httpRequest("POST", "$PROJECT_URL/auth/v1/resend", body, null)
+        return if (resp.code in 200..299) {
+            AuthActionResult.Success(Unit)
+        } else {
+            AuthActionResult.Failure(extractErrorMessage(resp.body, "Unable to resend verification right now."))
+        }
     }
 
     fun exchangePkceCode(authCode: String, codeVerifier: String): AuthActionResult<AuthSession> {
@@ -193,8 +218,11 @@ object SupabaseAuthClient {
         fallbackEmail: String,
         provider: String
     ): AuthActionResult<AuthSession> {
+        if (resp.code == 0) {
+            return AuthActionResult.Failure("No internet connection. Check mobile data or use Offline Guest Mode.")
+        }
         if (resp.code !in 200..299) {
-            return AuthActionResult.Failure(extractErrorMessage(resp.body, "Auth failed (${resp.code})"))
+            return AuthActionResult.Failure(extractErrorMessage(resp.body, "Authentication failed (${resp.code}). Please try again."))
         }
         return try {
             val json = JSONObject(resp.body)
@@ -225,7 +253,7 @@ object SupabaseAuthClient {
     }
 
     private fun extractErrorMessage(body: String, fallback: String): String {
-        return try {
+        val raw = try {
             val obj = JSONObject(body)
             obj.optString("msg")
                 .ifBlank { obj.optString("error_description") }
@@ -233,6 +261,31 @@ object SupabaseAuthClient {
                 .ifBlank { fallback }
         } catch (_: Exception) {
             fallback
+        }
+        return sanitizeErrorMessage(raw, fallback)
+    }
+
+    fun sanitizeErrorMessage(raw: String, fallback: String = "Unable to complete sign-in right now."): String {
+        val lower = raw.lowercase()
+        return when {
+            lower.contains("invalid login credentials") || lower.contains("invalid_credentials") ->
+                "Email or password does not match."
+            lower.contains("email not confirmed") ->
+                "Email not verified yet. Check your Gmail inbox/spam to confirm, or switch to Offline Guest Mode."
+            lower.contains("user already registered") || lower.contains("already been registered") ->
+                "This email is already registered. Switch to Sign In to continue."
+            lower.contains("rate limit") || lower.contains("too many requests") || lower.contains("over_email") ->
+                "Too many sign-up email requests right now. Wait a moment or enter via Offline Guest Mode."
+            lower.contains("error sending") || lower.contains("smtp") ->
+                "Verification email delivery is temporarily busy. Try again shortly or use Offline Guest Mode."
+            lower.contains("provider is not enabled") || lower.contains("unsupported provider") ->
+                "Quick Google Sign-In is currently unavailable. Please sign in or register with email below."
+            lower.contains("network unavailable") ->
+                "No internet connection. Check mobile data or use Offline Guest Mode."
+            lower.contains("supabase") || lower.contains("gotrue") || lower.contains("postgrest") ||
+                lower.contains("http://") || lower.contains("https://") || lower.contains(".co") ->
+                fallback
+            else -> raw
         }
     }
 
@@ -245,24 +298,25 @@ object SupabaseAuthClient {
         bearerToken: String?,
         extraHeaders: Map<String, String> = emptyMap()
     ): HttpResp {
-        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-            requestMethod = method
-            connectTimeout = 9000
-            readTimeout = 9000
-            setRequestProperty("apikey", PUBLISHABLE_KEY)
-            setRequestProperty("Accept", "application/json")
-            if (!bearerToken.isNullOrBlank()) {
-                setRequestProperty("Authorization", "Bearer $bearerToken")
-            }
-            for ((k, v) in extraHeaders) {
-                setRequestProperty(k, v)
-            }
-            if (jsonBody != null) {
-                setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                doOutput = true
-            }
-        }
+        var conn: HttpURLConnection? = null
         return try {
+            conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                requestMethod = method
+                connectTimeout = 9000
+                readTimeout = 9000
+                setRequestProperty("apikey", PUBLISHABLE_KEY)
+                setRequestProperty("Accept", "application/json")
+                if (!bearerToken.isNullOrBlank()) {
+                    setRequestProperty("Authorization", "Bearer $bearerToken")
+                }
+                for ((k, v) in extraHeaders) {
+                    setRequestProperty(k, v)
+                }
+                if (jsonBody != null) {
+                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    doOutput = true
+                }
+            }
             if (jsonBody != null) {
                 OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use {
                     it.write(jsonBody)
@@ -276,8 +330,10 @@ object SupabaseAuthClient {
                 ""
             }
             HttpResp(code, text)
+        } catch (_: Exception) {
+            HttpResp(0, """{"msg":"Network unavailable"}""")
         } finally {
-            conn.disconnect()
+            conn?.disconnect()
         }
     }
 }

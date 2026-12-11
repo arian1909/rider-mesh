@@ -36,7 +36,7 @@ struct HomeLobbyView: View {
                     HStack(spacing: 12) {
                         KonvoxBrandMark(size: 44, palette: palette)
 
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: 4) {
                             KonvoxWordmark(fontSize: 21, color: palette.textPrimary, spurColor: palette.accentSilver)
                             Text(s.appTagline)
                                 .font(.caption2)

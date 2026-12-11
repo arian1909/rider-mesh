@@ -170,6 +170,7 @@ fun HomeLobbyScreen(
                         color = p.textPrimary,
                         spurColor = p.accentSilver
                     )
+                    Spacer(Modifier.height(3.dp))
                     Text(
                         text = strings.appTagline,
                         fontSize = 11.sp,

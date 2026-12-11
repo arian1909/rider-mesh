@@ -171,5 +171,12 @@ final class RiderMeshTests: XCTestCase {
         var sosRes: SosStateType?
         for sec in 1...15 { sosRes = sm.tick(nowMs: 15500 + Int64(sec) * 1000) }
         XCTAssertEqual(sosRes, .autoCrash)
+
+        let sanitized = SupabaseAuthClient.sanitizeError("Google OAuth provider is not enabled on this Supabase project stluftkjamodsbbipwzp.supabase.co")
+        XCTAssertFalse(sanitized.lowercased().contains("supabase"))
+        XCTAssertFalse(sanitized.lowercased().contains(".co"))
+        let cbErr = SupabaseAuthClient.extractOAuthError(from: URL(string: "konvox://auth-callback?error_description=Supabase+GoTrue+error")!)!
+        XCTAssertFalse(cbErr.lowercased().contains("supabase"))
+        XCTAssertFalse(cbErr.lowercased().contains("gotrue"))
     }
 }

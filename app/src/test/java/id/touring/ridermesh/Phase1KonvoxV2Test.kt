@@ -207,4 +207,18 @@ class Phase1KonvoxV2Test {
         assertEquals(SosStateType.AUTO_CRASH, triggered)
         assertTrue(GeoMath.haversineMeters(-6.8, 107.6, -6.8, 107.6) < 0.01)
     }
+
+    @Test
+    fun authErrorSanitizerRedactsSupabaseAndHostDetails() {
+        val leakMsg = "Google OAuth provider is not enabled on this Supabase project stluftkjamodsbbipwzp.supabase.co"
+        val cleaned = SupabaseAuthClient.sanitizeErrorMessage(leakMsg)
+        assertFalse(cleaned.lowercase().contains("supabase"))
+        assertFalse(cleaned.lowercase().contains(".co"))
+
+        val callbackErr = SupabaseAuthClient.extractOAuthErrorFromCallback(
+            "konvox://auth-callback?error=access_denied&error_description=Supabase+GoTrue+error"
+        )!!
+        assertFalse(callbackErr.lowercase().contains("supabase"))
+        assertFalse(callbackErr.lowercase().contains("gotrue"))
+    }
 }

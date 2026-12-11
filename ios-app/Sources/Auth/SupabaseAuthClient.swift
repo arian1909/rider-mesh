@@ -71,6 +71,14 @@ enum SupabaseAuthClient {
             .value
     }
 
+    static func extractOAuthError(from callbackURL: URL) -> String? {
+        let items = URLComponents(url: callbackURL, resolvingAgainstBaseURL: false)?.queryItems
+        let raw = items?.first(where: { $0.name == "error_description" })?.value
+            ?? items?.first(where: { $0.name == "error" })?.value
+        guard let raw, !raw.isEmpty else { return nil }
+        return sanitizeError(raw, fallback: "Sign-in was cancelled or unavailable.")
+    }
+
     static func isGoogleProviderEnabled() async -> Bool {
         guard let url = URL(string: "\(projectURL)/auth/v1/settings") else { return false }
         var req = URLRequest(url: url, timeoutInterval: 8)
@@ -115,6 +123,19 @@ enum SupabaseAuthClient {
         let payload: [String: Any] = ["email": cleanEmail, "token": token.trimmingCharacters(in: .whitespaces), "type": "signup"]
         let (code, data) = await request(method: "POST", urlStr: "\(projectURL)/auth/v1/verify", bodyDict: payload, bearerToken: nil)
         return parseSession(statusCode: code, data: data, fallbackEmail: cleanEmail, provider: "email")
+    }
+
+    static func resendSignupConfirmation(email: String) async -> AuthActionResult<Bool> {
+        let cleanEmail = email.trimmingCharacters(in: .whitespaces)
+        let payload: [String: Any] = ["type": "signup", "email": cleanEmail]
+        let (code, data) = await request(method: "POST", urlStr: "\(projectURL)/auth/v1/resend", bodyDict: payload, bearerToken: nil)
+        if code == 0 {
+            return .failure("No internet connection. Check mobile data or use Offline Guest Mode.")
+        }
+        if (200...299).contains(code) {
+            return .success(true)
+        }
+        return .failure(extractError(data: data, fallback: "Unable to resend verification right now."))
     }
 
     static func exchangePkceCode(authCode: String, codeVerifier: String) async -> AuthActionResult<AuthSession> {
@@ -180,8 +201,11 @@ enum SupabaseAuthClient {
     }
 
     private static func parseSession(statusCode: Int, data: Data, fallbackEmail: String, provider: String) -> AuthActionResult<AuthSession> {
+        if statusCode == 0 {
+            return .failure("No internet connection. Check mobile data or use Offline Guest Mode.")
+        }
         guard (200...299).contains(statusCode) else {
-            return .failure(extractError(data: data, fallback: "Auth error (\(statusCode))"))
+            return .failure(extractError(data: data, fallback: "Authentication failed (\(statusCode)). Please try again."))
         }
         guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let accessToken = obj["access_token"] as? String,
@@ -207,10 +231,38 @@ enum SupabaseAuthClient {
 
     private static func extractError(data: Data, fallback: String) -> String {
         guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return fallback }
-        if let msg = obj["msg"] as? String, !msg.isEmpty { return msg }
-        if let desc = obj["error_description"] as? String, !desc.isEmpty { return desc }
-        if let message = obj["message"] as? String, !message.isEmpty { return message }
-        return fallback
+        let raw = (obj["msg"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            ?? (obj["error_description"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            ?? (obj["message"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            ?? fallback
+        return sanitizeError(raw, fallback: fallback)
+    }
+
+    static func sanitizeError(_ raw: String, fallback: String = "Unable to complete sign-in right now.") -> String {
+        let lower = raw.lowercased()
+        if lower.contains("invalid login credentials") || lower.contains("invalid_credentials") {
+            return "Email or password does not match."
+        }
+        if lower.contains("email not confirmed") {
+            return "Email not verified yet. Check your Gmail inbox/spam to confirm, or switch to Offline Guest Mode."
+        }
+        if lower.contains("user already registered") || lower.contains("already been registered") {
+            return "This email is already registered. Switch to Sign In to continue."
+        }
+        if lower.contains("rate limit") || lower.contains("too many requests") || lower.contains("over_email") {
+            return "Too many sign-up email requests right now. Wait a moment or enter via Offline Guest Mode."
+        }
+        if lower.contains("error sending") || lower.contains("smtp") {
+            return "Verification email delivery is temporarily busy. Try again shortly or use Offline Guest Mode."
+        }
+        if lower.contains("provider is not enabled") || lower.contains("unsupported provider") {
+            return "Quick Google Sign-In is currently unavailable. Please sign in or register with email below."
+        }
+        if lower.contains("supabase") || lower.contains("gotrue") || lower.contains("postgrest") ||
+            lower.contains("http://") || lower.contains("https://") || lower.contains(".co") {
+            return fallback
+        }
+        return raw
     }
 
     private static func request(

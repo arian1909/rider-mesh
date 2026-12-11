@@ -22,6 +22,8 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
     @Published var awaitingOtpEmail: String? = nil
     @Published var googleProviderEnabled: Bool? = nil
     @Published var authErrorMessage: String? = nil
+    @Published var authInfoMessage: String? = nil
+    private var lastPendingPassword: String = ""
 
     // Permissions & Audio
     @Published var isMicPermissionGranted: Bool = false
@@ -372,7 +374,7 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
             guard let self else { return }
             if let error {
                 DispatchQueue.main.async {
-                    self.authErrorMessage = error.localizedDescription
+                    self.authErrorMessage = SupabaseAuthClient.sanitizeError(error.localizedDescription)
                 }
                 return
             }
@@ -387,21 +389,36 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
     }
 
     func handleAuthCallbackURL(_ url: URL) {
-        guard url.scheme == "konvox",
-              let code = SupabaseAuthClient.extractAuthCode(from: url),
+        guard url.scheme == "konvox" else { return }
+        if let oauthErr = SupabaseAuthClient.extractOAuthError(from: url) {
+            pendingPkceVerifier = nil
+            DispatchQueue.main.async {
+                self.authErrorMessage = oauthErr
+                self.isAuthBusy = false
+            }
+            return
+        }
+        guard let code = SupabaseAuthClient.extractAuthCode(from: url),
               let verifier = pendingPkceVerifier else { return }
         pendingPkceVerifier = nil
         isAuthBusy = true
         authErrorMessage = nil
+        authInfoMessage = nil
         Task {
             let res = await SupabaseAuthClient.exchangePkceCode(authCode: code, codeVerifier: verifier)
             await processAuthResult(res)
         }
     }
 
+    func clearAuthFeedback() {
+        authErrorMessage = nil
+        authInfoMessage = nil
+    }
+
     func signInWithEmail(email: String, password: String) {
         isAuthBusy = true
         authErrorMessage = nil
+        authInfoMessage = nil
         Task {
             let res = await SupabaseAuthClient.signInWithEmailPassword(email: email, password: password)
             await processAuthResult(res)
@@ -411,6 +428,8 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
     func signUpWithEmail(email: String, password: String) {
         isAuthBusy = true
         authErrorMessage = nil
+        authInfoMessage = nil
+        lastPendingPassword = password
         Task {
             let res = await SupabaseAuthClient.signUpWithEmailPassword(email: email, password: password)
             await processAuthResult(res)
@@ -420,15 +439,47 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
     func verifyOtp(email: String, code: String) {
         isAuthBusy = true
         authErrorMessage = nil
+        authInfoMessage = nil
         Task {
             let res = await SupabaseAuthClient.verifyEmailOtp(email: email, token: code)
             await processAuthResult(res)
         }
     }
 
-    func cancelOtpFlow() {
-        awaitingOtpEmail = nil
+    func retrySignInAfterOtp(email: String) {
+        guard !lastPendingPassword.isEmpty else {
+            awaitingOtpEmail = nil
+            clearAuthFeedback()
+            return
+        }
+        signInWithEmail(email: email, password: lastPendingPassword)
+    }
+
+    func resendSignupEmail(email: String) {
+        isAuthBusy = true
         authErrorMessage = nil
+        authInfoMessage = nil
+        let note = strings.authEmailResentNote
+        Task {
+            let res = await SupabaseAuthClient.resendSignupConfirmation(email: email)
+            await MainActor.run {
+                switch res {
+                case .success:
+                    self.authInfoMessage = note
+                case .failure(let msg):
+                    self.authErrorMessage = msg
+                case .needsOtpConfirmation:
+                    break
+                }
+                self.isAuthBusy = false
+            }
+        }
+    }
+
+    func cancelOtpFlow() {
+        lastPendingPassword = ""
+        awaitingOtpEmail = nil
+        clearAuthFeedback()
     }
 
     func continueAsOfflineGuest() {
@@ -518,6 +569,9 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
                 }
                 self.verifiedEmail = sess.email
                 self.awaitingOtpEmail = nil
+                self.lastPendingPassword = ""
+                self.authErrorMessage = nil
+                self.authInfoMessage = nil
                 self.isGuestMode = false
                 self.defaults.set(false, forKey: "rm_guest_mode")
                 self.isSignedIn = true

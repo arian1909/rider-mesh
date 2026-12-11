@@ -30,7 +30,7 @@ struct AuthAndRegistrationView: View {
                     // Custom KONVOX Brand Header
                     HStack(spacing: 12) {
                         KonvoxBrandMark(size: 46, palette: palette)
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: 4) {
                             KonvoxWordmark(fontSize: 22, color: palette.textPrimary, spurColor: palette.accentSilver)
                             Text(s.appTagline)
                                 .font(.caption2)
@@ -107,6 +107,27 @@ struct AuthAndRegistrationView: View {
                     .padding(12)
                     .background(palette.cardElevated)
                     .cornerRadius(10)
+
+                if let info = viewModel.authInfoMessage, !info.isEmpty {
+                    Text(info)
+                        .font(.caption)
+                        .foregroundColor(palette.liveTactical)
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(palette.tacticalGreenBg)
+                        .cornerRadius(10)
+                }
+
+                if let err = viewModel.authErrorMessage, !err.isEmpty {
+                    Text(err)
+                        .font(.caption)
+                        .foregroundColor(palette.dangerTactical)
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(palette.dangerSoftBg)
+                        .cornerRadius(10)
+                }
+
                 Button {
                     viewModel.verifyOtp(email: otpEmail, code: otpInput)
                 } label: {
@@ -119,49 +140,74 @@ struct AuthAndRegistrationView: View {
                         .cornerRadius(14)
                 }
                 .disabled(viewModel.isAuthBusy || otpInput.trimmingCharacters(in: .whitespaces).count < 6)
-                Button(s.cancelBtn) {
-                    viewModel.cancelOtpFlow()
-                }
-                .font(.caption.bold())
-                .foregroundColor(palette.textSecondary)
-            } else {
+
                 Button {
-                    viewModel.startGoogleSsoSignIn()
+                    viewModel.retrySignInAfterOtp(email: otpEmail)
                 } label: {
-                    HStack(spacing: 10) {
-                        KonvoxVectorIcon(kind: .googleG, tint: palette.textPrimary, size: 18)
-                        Text(s.authGoogleSsoBtn)
-                            .font(.subheadline.bold())
-                            .foregroundColor(palette.textPrimary)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 50)
-                    .background(palette.cardElevated)
-                    .cornerRadius(14)
-                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(palette.accentSilver, lineWidth: 1.2))
+                    Text(s.authOtpAlreadyConfirmedBtn)
+                        .font(.caption.bold())
+                        .foregroundColor(palette.textPrimary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 44)
+                        .background(palette.cardElevated)
+                        .cornerRadius(12)
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.cardBorder, lineWidth: 1))
                 }
                 .disabled(viewModel.isAuthBusy)
 
-                if viewModel.googleProviderEnabled == false {
-                    Text(s.authGoogleDisabledNote)
-                        .font(.caption2)
-                        .foregroundColor(palette.amberTactical)
-                        .padding(10)
-                        .background(palette.bronzeSoftBg)
-                        .cornerRadius(10)
-                }
-
                 HStack {
-                    Rectangle().fill(palette.cardBorder).frame(height: 1)
-                    Text(s.authOrEmailDivider)
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundColor(palette.textSecondary)
-                    Rectangle().fill(palette.cardBorder).frame(height: 1)
+                    Button(s.authOtpResendBtn) {
+                        viewModel.resendSignupEmail(email: otpEmail)
+                    }
+                    .font(.caption.bold())
+                    .foregroundColor(palette.accentSilver)
+                    .disabled(viewModel.isAuthBusy)
+
+                    Spacer()
+
+                    Button(s.cancelBtn) {
+                        viewModel.cancelOtpFlow()
+                    }
+                    .font(.caption.bold())
+                    .foregroundColor(palette.textSecondary)
+                }
+            } else {
+                if viewModel.googleProviderEnabled == true {
+                    Button {
+                        viewModel.startGoogleSsoSignIn()
+                    } label: {
+                        HStack(spacing: 10) {
+                            KonvoxVectorIcon(kind: .googleG, tint: palette.textPrimary, size: 18)
+                            Text(s.authGoogleSsoBtn)
+                                .font(.subheadline.bold())
+                                .foregroundColor(palette.textPrimary)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 50)
+                        .background(palette.cardElevated)
+                        .cornerRadius(14)
+                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(palette.accentSilver, lineWidth: 1.2))
+                    }
+                    .disabled(viewModel.isAuthBusy)
+
+                    HStack {
+                        Rectangle().fill(palette.cardBorder).frame(height: 1)
+                        Text(s.authOrEmailDivider)
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundColor(palette.textSecondary)
+                        Rectangle().fill(palette.cardBorder).frame(height: 1)
+                    }
                 }
 
                 HStack(spacing: 4) {
-                    modeChip(title: s.authSignInTab, active: !isSignUpMode) { isSignUpMode = false }
-                    modeChip(title: s.authSignUpTab, active: isSignUpMode) { isSignUpMode = true }
+                    modeChip(title: s.authSignInTab, active: !isSignUpMode) {
+                        isSignUpMode = false
+                        viewModel.clearAuthFeedback()
+                    }
+                    modeChip(title: s.authSignUpTab, active: isSignUpMode) {
+                        isSignUpMode = true
+                        viewModel.clearAuthFeedback()
+                    }
                 }
                 .padding(4)
                 .background(palette.cardElevated)

@@ -102,6 +102,11 @@ class RiderMeshViewModel(application: Application) : AndroidViewModel(applicatio
     private val _authErrorMessage = MutableStateFlow<String?>(null)
     val authErrorMessage: StateFlow<String?> = _authErrorMessage.asStateFlow()
 
+    private val _authInfoMessage = MutableStateFlow<String?>(null)
+    val authInfoMessage: StateFlow<String?> = _authInfoMessage.asStateFlow()
+
+    private var lastPendingPassword: String = ""
+
     private val _voiceAlertsEnabled = MutableStateFlow(prefs.voiceAlertsEnabled)
     val voiceAlertsEnabled: StateFlow<Boolean> = _voiceAlertsEnabled.asStateFlow()
 
@@ -200,15 +205,28 @@ class RiderMeshViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun markGoogleSsoUnavailableHint(msg: String) {
         _googleProviderEnabled.value = false
-        _authErrorMessage.value = msg
+        _authErrorMessage.value = SupabaseAuthClient.sanitizeErrorMessage(msg)
+    }
+
+    fun clearAuthFeedback() {
+        _authErrorMessage.value = null
+        _authInfoMessage.value = null
     }
 
     fun handleAuthDeepLinkCallback(callbackUri: String) {
+        val oauthError = SupabaseAuthClient.extractOAuthErrorFromCallback(callbackUri)
+        if (oauthError != null) {
+            prefs.pendingPkceVerifier = null
+            _authErrorMessage.value = oauthError
+            _isAuthBusy.value = false
+            return
+        }
         val code = SupabaseAuthClient.extractAuthCodeFromCallback(callbackUri) ?: return
         val verifier = prefs.pendingPkceVerifier ?: return
         prefs.pendingPkceVerifier = null
         _isAuthBusy.value = true
         _authErrorMessage.value = null
+        _authInfoMessage.value = null
         viewModelScope.launch(Dispatchers.IO) {
             val result = SupabaseAuthClient.exchangePkceCode(code, verifier)
             processAuthResult(result)
@@ -218,6 +236,7 @@ class RiderMeshViewModel(application: Application) : AndroidViewModel(applicatio
     fun signInWithEmail(email: String, password: String) {
         _isAuthBusy.value = true
         _authErrorMessage.value = null
+        _authInfoMessage.value = null
         viewModelScope.launch(Dispatchers.IO) {
             val res = SupabaseAuthClient.signInWithEmailPassword(email, password)
             processAuthResult(res)
@@ -227,6 +246,8 @@ class RiderMeshViewModel(application: Application) : AndroidViewModel(applicatio
     fun signUpWithEmail(email: String, password: String) {
         _isAuthBusy.value = true
         _authErrorMessage.value = null
+        _authInfoMessage.value = null
+        lastPendingPassword = password
         viewModelScope.launch(Dispatchers.IO) {
             val res = SupabaseAuthClient.signUpWithEmailPassword(email, password)
             processAuthResult(res)
@@ -236,15 +257,42 @@ class RiderMeshViewModel(application: Application) : AndroidViewModel(applicatio
     fun verifyOtp(email: String, code: String) {
         _isAuthBusy.value = true
         _authErrorMessage.value = null
+        _authInfoMessage.value = null
         viewModelScope.launch(Dispatchers.IO) {
             val res = SupabaseAuthClient.verifyEmailOtp(email, code)
             processAuthResult(res)
         }
     }
 
+    fun retrySignInAfterOtp(email: String) {
+        val pwd = lastPendingPassword
+        if (pwd.isBlank()) {
+            _awaitingOtpEmail.value = null
+            _authErrorMessage.value = null
+            return
+        }
+        signInWithEmail(email, pwd)
+    }
+
+    fun resendSignupEmail(email: String, successNote: String) {
+        _isAuthBusy.value = true
+        _authErrorMessage.value = null
+        _authInfoMessage.value = null
+        viewModelScope.launch(Dispatchers.IO) {
+            when (val res = SupabaseAuthClient.resendSignupConfirmation(email)) {
+                is AuthActionResult.Success -> _authInfoMessage.value = successNote
+                is AuthActionResult.Failure -> _authErrorMessage.value = res.message
+                is AuthActionResult.NeedsOtpConfirmation -> Unit
+            }
+            _isAuthBusy.value = false
+        }
+    }
+
     fun cancelOtpFlow() {
+        lastPendingPassword = ""
         _awaitingOtpEmail.value = null
         _authErrorMessage.value = null
+        _authInfoMessage.value = null
     }
 
     fun continueAsOfflineGuest() {
@@ -324,6 +372,9 @@ class RiderMeshViewModel(application: Application) : AndroidViewModel(applicatio
                 }
                 _verifiedEmail.value = session.email
                 _awaitingOtpEmail.value = null
+                lastPendingPassword = ""
+                _authErrorMessage.value = null
+                _authInfoMessage.value = null
                 _isGuestMode.value = false
                 _isSignedIn.value = true
                 _isAuthBusy.value = false
