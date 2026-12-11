@@ -26,8 +26,6 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: id.touring.ridermesh.ios
-        PRODUCT_NAME: KONVOX
-        PRODUCT_MODULE_NAME: RiderMesh
         MARKETING_VERSION: "2.0.0"
         CURRENT_PROJECT_VERSION: "5"
         SWIFT_VERSION: "5.9"
