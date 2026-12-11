@@ -2,13 +2,16 @@ package id.touring.ridermesh.system
 
 import android.content.Context
 import android.os.Build
+import id.touring.ridermesh.auth.AuthSession
+import id.touring.ridermesh.auth.RiderRegistrationProfile
 import id.touring.ridermesh.model.ConvoyConfig
 import id.touring.ridermesh.ui.i18n.AppLanguage
 import id.touring.ridermesh.ui.i18n.AppThemeMode
 import java.util.UUID
 
 /**
- * Lightweight zero-config persistence including Language (ID/EN) and Theme (System/Light/Dark).
+ * Offline-first preferences for Language (ID/EN), Theme (System/Light/Dark),
+ * Supabase auth session, rider registration profile, and safety toggles.
  */
 class RiderPreferences(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("ridermesh_prefs", Context.MODE_PRIVATE)
@@ -39,6 +42,26 @@ class RiderPreferences(context: Context) {
             prefs.edit().putString("bike_label", value.trim()).apply()
         }
 
+    var bloodType: String
+        get() = prefs.getString("blood_type", "-") ?: "-"
+        set(value) {
+            prefs.edit().putString("blood_type", value.trim().ifBlank { "-" }).apply()
+        }
+
+    var emergencyContact: String
+        get() = prefs.getString("emergency_contact", "") ?: ""
+        set(value) {
+            prefs.edit().putString("emergency_contact", value.trim()).apply()
+        }
+
+    val medicalSosTag: String
+        get() {
+            val parts = mutableListOf<String>()
+            if (bloodType.isNotBlank() && bloodType != "-") parts += "Gol.$bloodType"
+            if (emergencyContact.isNotBlank()) parts += emergencyContact
+            return parts.joinToString(" ").take(24)
+        }
+
     var language: AppLanguage
         get() = AppLanguage.fromCode(prefs.getString("app_language", null))
         set(value) {
@@ -63,11 +86,83 @@ class RiderPreferences(context: Context) {
             prefs.edit().putBoolean("tws_button_mute_enabled", value).apply()
         }
 
+    var crashDetectionEnabled: Boolean
+        get() = prefs.getBoolean("crash_detection_enabled", true)
+        set(value) {
+            prefs.edit().putBoolean("crash_detection_enabled", value).apply()
+        }
+
     var hasDismissedOemHint: Boolean
         get() = prefs.getBoolean("dismissed_oem_hint", false)
         set(value) {
             prefs.edit().putBoolean("dismissed_oem_hint", value).apply()
         }
+
+    var hasCompletedRegistration: Boolean
+        get() = prefs.getBoolean("has_completed_registration", false)
+        set(value) {
+            prefs.edit().putBoolean("has_completed_registration", value).apply()
+        }
+
+    var isGuestMode: Boolean
+        get() = prefs.getBoolean("is_guest_mode", false)
+        set(value) {
+            prefs.edit().putBoolean("is_guest_mode", value).apply()
+        }
+
+    var pendingPkceVerifier: String?
+        get() = prefs.getString("pending_pkce_verifier", null)
+        set(value) {
+            prefs.edit().putString("pending_pkce_verifier", value).apply()
+        }
+
+    fun saveAuthSession(session: AuthSession) {
+        prefs.edit()
+            .putString("auth_uid", session.userId)
+            .putString("auth_email", session.email)
+            .putString("auth_access_token", session.accessToken)
+            .putString("auth_refresh_token", session.refreshToken)
+            .putString("auth_provider", session.authProvider)
+            .putLong("auth_expires_at", session.expiresAtEpochSec)
+            .putBoolean("is_guest_mode", false)
+            .apply()
+    }
+
+    fun loadAuthSession(): AuthSession? {
+        val uid = prefs.getString("auth_uid", null) ?: return null
+        val token = prefs.getString("auth_access_token", null) ?: return null
+        return AuthSession(
+            userId = uid,
+            email = prefs.getString("auth_email", "") ?: "",
+            accessToken = token,
+            refreshToken = prefs.getString("auth_refresh_token", "") ?: "",
+            authProvider = prefs.getString("auth_provider", "email") ?: "email",
+            expiresAtEpochSec = prefs.getLong("auth_expires_at", 0L)
+        )
+    }
+
+    fun saveRegistrationProfile(profile: RiderRegistrationProfile) {
+        riderName = profile.displayName
+        bikeLabel = profile.bikeModel
+        bloodType = profile.bloodType
+        emergencyContact = profile.emergencyContact
+        hasCompletedRegistration = true
+        prefs.edit().putString("auth_email", profile.email).apply()
+    }
+
+    fun clearAuthAndRegistration() {
+        prefs.edit()
+            .remove("auth_uid")
+            .remove("auth_email")
+            .remove("auth_access_token")
+            .remove("auth_refresh_token")
+            .remove("auth_provider")
+            .remove("auth_expires_at")
+            .remove("pending_pkce_verifier")
+            .putBoolean("has_completed_registration", false)
+            .putBoolean("is_guest_mode", false)
+            .apply()
+    }
 
     fun saveLastConvoy(config: ConvoyConfig) {
         prefs.edit()

@@ -1,5 +1,6 @@
 package id.touring.ridermesh.system
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,6 +8,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
@@ -23,18 +25,33 @@ import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
 import android.view.KeyEvent
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import id.touring.ridermesh.MainActivity
 import id.touring.ridermesh.audio.ActiveAudioGear
 import id.touring.ridermesh.audio.FullDuplexAudioController
 import id.touring.ridermesh.mesh.BleL2capBridge
+import id.touring.ridermesh.mesh.MeshPacket
 import id.touring.ridermesh.mesh.MeshRouter
 import id.touring.ridermesh.mesh.NearbyMeshTransport
 import id.touring.ridermesh.model.ConvoyConfig
+import id.touring.ridermesh.model.ConvoyWaypoint
 import id.touring.ridermesh.model.DiscoveredConvoy
 import id.touring.ridermesh.model.IncomingQuickAlert
+import id.touring.ridermesh.model.LocalGpsFix
 import id.touring.ridermesh.model.PeerConnectionState
 import id.touring.ridermesh.model.QuickAlertType
 import id.touring.ridermesh.model.RiderPeer
+import id.touring.ridermesh.model.RiderStatusBanner
+import id.touring.ridermesh.model.RiderStatusType
+import id.touring.ridermesh.model.SosAlertEvent
+import id.touring.ridermesh.model.SosStateType
+import id.touring.ridermesh.model.WaypointCategory
+import id.touring.ridermesh.navigation.ConvoyLocationEngine
+import id.touring.ridermesh.navigation.GeoMath
+import id.touring.ridermesh.relay.EncryptedMqttRelayTransport
+import id.touring.ridermesh.safety.CrashCountdownUiState
+import id.touring.ridermesh.safety.CrashDetectionMonitor
+import id.touring.ridermesh.safety.HazardProximityEngine
 import id.touring.ridermesh.ui.i18n.AppLanguage
 import id.touring.ridermesh.ui.i18n.StringsCatalog
 import kotlinx.coroutines.CoroutineScope
@@ -49,6 +66,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+import kotlin.random.Random
 
 data class RideSessionUiState(
     val isRideActive: Boolean = false,
@@ -63,9 +82,16 @@ data class RideSessionUiState(
     val isTransmittingVoice: Boolean = false,
     val voiceAlertsEnabled: Boolean = true,
     val twsButtonMuteEnabled: Boolean = true,
+    val crashDetectionEnabled: Boolean = true,
     val activeAudioGear: ActiveAudioGear = ActiveAudioGear("Phone", "", false, false, false),
     val hardwareMeshCapability: String = "Offline Mesh P2P",
     val transportStatus: String = "Ready",
+    val isRelayConnected: Boolean = false,
+    val localGpsFix: LocalGpsFix? = null,
+    val waypoints: List<ConvoyWaypoint> = emptyList(),
+    val activeSosAlert: SosAlertEvent? = null,
+    val latestStatusBanner: RiderStatusBanner? = null,
+    val crashCountdown: CrashCountdownUiState = CrashCountdownUiState(),
     val latestQuickAlert: IncomingQuickAlert? = null,
     val recentEvents: List<String> = emptyList()
 )
@@ -73,7 +99,7 @@ data class RideSessionUiState(
 class MeshIntercomService : Service() {
 
     companion object {
-        private const val CHANNEL_ID = "ridermesh_touring_channel"
+        private const val CHANNEL_ID = "konvox_touring_channel"
         private const val NOTIFICATION_ID = 7701
 
         const val ACTION_START_RIDE = "id.touring.ridermesh.ACTION_START_RIDE"
@@ -127,6 +153,30 @@ class MeshIntercomService : Service() {
             instance?.handleOutgoingQuickAlert(alertType)
         }
 
+        fun dropWaypoint(category: WaypointCategory) {
+            instance?.handleDropWaypoint(category)
+        }
+
+        fun sendRiderStatus(status: RiderStatusType) {
+            instance?.handleOutgoingRiderStatus(status)
+        }
+
+        fun cancelCrashCountdown() {
+            instance?.handleCancelCrashCountdown()
+        }
+
+        fun triggerManualSos() {
+            instance?.crashMonitor?.triggerManualSos()
+        }
+
+        fun dismissSosBanner() {
+            _uiState.update { it.copy(activeSosAlert = null) }
+        }
+
+        fun dismissStatusBanner() {
+            _uiState.update { it.copy(latestStatusBanner = null) }
+        }
+
         fun updateRiderIdentity(name: String, bike: String) {
             _uiState.update { it.copy(riderName = name, bikeLabel = bike) }
         }
@@ -144,6 +194,11 @@ class MeshIntercomService : Service() {
             _uiState.update { it.copy(twsButtonMuteEnabled = enabled) }
         }
 
+        fun updateCrashDetectionEnabled(enabled: Boolean) {
+            _uiState.update { it.copy(crashDetectionEnabled = enabled) }
+            instance?.applyCrashDetectionEnabled(enabled)
+        }
+
         fun dismissQuickAlertBanner() {
             _uiState.update { it.copy(latestQuickAlert = null) }
         }
@@ -155,6 +210,10 @@ class MeshIntercomService : Service() {
     private lateinit var meshRouter: MeshRouter
     private lateinit var meshTransport: NearbyMeshTransport
     private lateinit var bleBridge: BleL2capBridge
+    private lateinit var mqttRelay: EncryptedMqttRelayTransport
+    private lateinit var locationEngine: ConvoyLocationEngine
+    private lateinit var hazardEngine: HazardProximityEngine
+    private lateinit var crashMonitor: CrashDetectionMonitor
 
     private var heartbeatJob: Job? = null
     private var uiSyncJob: Job? = null
@@ -192,6 +251,15 @@ class MeshIntercomService : Service() {
             voiceAlertsEnabled = prefs.voiceAlertsEnabled
         }
 
+        hazardEngine = HazardProximityEngine(localNodeId = prefs.nodeId)
+
+        mqttRelay = EncryptedMqttRelayTransport(
+            localNodeId = prefs.nodeId,
+            onRelayPacketReceived = { rawBytes ->
+                meshRouter.onPacketReceived(MeshRouter.INTERNET_RELAY_ENDPOINT_ID, rawBytes)
+            }
+        )
+
         meshRouter = MeshRouter(
             rawLocalNodeId = prefs.nodeId,
             sendToDirectEndpoints = { targets, bytes ->
@@ -212,26 +280,109 @@ class MeshIntercomService : Service() {
                 val incoming = IncomingQuickAlert(senderName = senderName, alertType = alertType)
                 _uiState.update { it.copy(latestQuickAlert = incoming) }
                 val spoken = alertType.spokenAnnouncement(s)
-                appendEventLog("${alertType.emoji} $senderName $spoken")
+                appendEventLog("[ALERT] $senderName $spoken")
                 vibrateNotice()
                 audioController.announceRiderCue(s.ttsQuickAlertFrom(senderName, spoken), risingTone = true)
             },
             onPeerJoined = { peer ->
                 val s = currentStrings()
-                appendEventLog("🟢 ${s.ttsJoined(peer.displayName)}")
+                appendEventLog("[JOIN] ${s.ttsJoined(peer.displayName)}")
                 audioController.announceRiderCue(s.ttsJoined(peer.displayName), risingTone = true)
             },
             onPeerOutOfRange = { peer ->
                 val s = currentStrings()
-                appendEventLog("⏳ ${s.ttsOutOfRange(peer.displayName)}")
+                appendEventLog("[WAIT] ${s.ttsOutOfRange(peer.displayName)}")
                 audioController.announceRiderCue(s.ttsOutOfRange(peer.displayName), risingTone = false)
             },
             onPeerRejoined = { peer ->
                 val s = currentStrings()
-                appendEventLog("🟢 ${s.ttsRejoined(peer.displayName)}")
+                appendEventLog("[SYNC] ${s.ttsRejoined(peer.displayName)}")
                 audioController.announceRiderCue(s.ttsRejoined(peer.displayName), risingTone = true)
+            },
+            sendToInternetRelay = { bytes ->
+                mqttRelay.sendPacketBytes(bytes)
+            },
+            onWaypointReceived = { wp ->
+                val active = hazardEngine.addOrUpdateWaypoint(wp)
+                _uiState.update { it.copy(waypoints = active) }
+                val s = currentStrings()
+                appendEventLog("[PIN] ${wp.senderName}: ${wp.category.label(s)}")
+            },
+            onSosAlertReceived = { sos ->
+                val s = currentStrings()
+                if (sos.state == SosStateType.CANCELLED_OK) {
+                    _uiState.update { state ->
+                        val nextSos = if (state.activeSosAlert?.originNodeId == sos.originNodeId) null else state.activeSosAlert
+                        state.copy(activeSosAlert = nextSos)
+                    }
+                    appendEventLog("[OK] ${sos.senderName}: SOS OK")
+                } else {
+                    _uiState.update { it.copy(activeSosAlert = sos) }
+                    appendEventLog("[SOS] ${sos.senderName} (${sos.preImpactSpeedKmh} km/h)")
+                    vibrateNotice()
+                    audioController.announceRiderCue(s.ttsCrashIncoming(sos.senderName), risingTone = true)
+                }
+            },
+            onRiderStatusReceived = { banner ->
+                val s = currentStrings()
+                _uiState.update { it.copy(latestStatusBanner = banner) }
+                val spoken = banner.status.spokenText(s)
+                appendEventLog("[STATUS] ${banner.senderName} $spoken")
+                audioController.announceRiderCue(s.ttsStatusUpdate(banner.senderName, spoken), risingTone = true)
             }
         )
+
+        locationEngine = ConvoyLocationEngine(
+            context = this,
+            onFixUpdated = { fix ->
+                _uiState.update { it.copy(localGpsFix = fix) }
+                crashMonitor.onGpsSpeedUpdated(fix.speedKmh)
+                val s = currentStrings()
+                hazardEngine.evaluateFix(fix) { wp, distMeters ->
+                    vibrateNotice()
+                    val cue = s.ttsHazardNearby(wp.senderName, wp.category.label(s), distMeters.roundToInt())
+                    appendEventLog("[WARN] $cue")
+                    audioController.announceRiderCue(cue, risingTone = false)
+                }
+            },
+            onBroadcastDue = { fix ->
+                meshRouter.originateGpsFix(fix)
+            }
+        )
+
+        crashMonitor = CrashDetectionMonitor(
+            context = this,
+            onSosTriggered = { stateType, peakG, preSpeed ->
+                val fix = _uiState.value.localGpsFix
+                val event = SosAlertEvent(
+                    originNodeId = prefs.nodeId,
+                    senderName = prefs.riderName,
+                    state = stateType,
+                    latitude = fix?.latitude ?: 0.0,
+                    longitude = fix?.longitude ?: 0.0,
+                    peakGForce = peakG,
+                    preImpactSpeedKmh = preSpeed,
+                    batteryPercent = readBatteryPercent(),
+                    timestampEpochSec = System.currentTimeMillis() / 1000L,
+                    medicalTag = prefs.medicalSosTag
+                )
+                serviceScope.launch(Dispatchers.Default) {
+                    repeat(3) {
+                        meshRouter.originateSosAlert(event)
+                        delay(280L)
+                    }
+                }
+                appendEventLog("[SOS] ${prefs.riderName} (${stateType.name})")
+                vibrateNotice()
+            },
+            onCountdownStarted = {
+                val s = currentStrings()
+                vibrateNotice()
+                audioController.announceRiderCue(s.sosCountdownTitle, risingTone = false)
+            }
+        ).apply {
+            isEnabled = prefs.crashDetectionEnabled
+        }
 
         meshTransport = NearbyMeshTransport(
             context = this,
@@ -270,6 +421,7 @@ class MeshIntercomService : Service() {
                 bikeLabel = prefs.bikeLabel,
                 voiceAlertsEnabled = prefs.voiceAlertsEnabled,
                 twsButtonMuteEnabled = prefs.twsButtonMuteEnabled,
+                crashDetectionEnabled = prefs.crashDetectionEnabled,
                 hardwareMeshCapability = meshTransport.hardwareMeshCapabilityLabel
             )
         }
@@ -302,15 +454,19 @@ class MeshIntercomService : Service() {
         setupMediaButtonSession()
 
         meshRouter.clearAll()
+        hazardEngine.clear()
         audioController.isMicMuted = false
         audioController.startFullDuplexSession()
         meshTransport.startConvoyMesh(config, prefs.riderName)
         bleBridge.startConvoyBridge(config, prefs.riderName)
+        mqttRelay.startRelay(config.convoyId, config.pinVerifier)
+        locationEngine.start()
+        crashMonitor.start()
 
         val startMsg = if (prefs.language == AppLanguage.INDONESIAN) {
-            "🏍️ Mesh '${config.convoyName}' aktif (100% Offline)"
+            "[LIVE] KONVOX '${config.convoyName}' aktif (Suara Offline + Relay GPS)"
         } else {
-            "🏍️ Mesh '${config.convoyName}' live (100% Offline)"
+            "[LIVE] KONVOX '${config.convoyName}' active (Offline Voice + GPS Relay)"
         }
 
         _uiState.update {
@@ -319,6 +475,9 @@ class MeshIntercomService : Service() {
                 activeConvoy = config,
                 isMicMuted = false,
                 peers = emptyList(),
+                waypoints = emptyList(),
+                activeSosAlert = null,
+                latestStatusBanner = null,
                 recentEvents = listOf(startMsg)
             )
         }
@@ -334,14 +493,15 @@ class MeshIntercomService : Service() {
                 delay(500L)
                 tick++
                 val peersSnapshot = meshRouter.sweepAndSnapshotPeers()
-                _uiState.update { it.copy(peers = peersSnapshot) }
+                val activeWps = hazardEngine.snapshotActive()
+                _uiState.update { it.copy(peers = peersSnapshot, waypoints = activeWps) }
 
                 if (tick % 3 == 0) {
                     sendImmediateHeartbeat()
                     val activePeers = peersSnapshot.count {
                         it.connectionState != PeerConnectionState.OUT_OF_RANGE_WAITING
                     }
-                    val convoyName = _uiState.value.activeConvoy?.convoyName ?: "Touring"
+                    val convoyName = _uiState.value.activeConvoy?.convoyName ?: "KONVOX"
                     updateNotification(convoyName, activePeers, audioController.isMicMuted)
                 }
             }
@@ -387,6 +547,16 @@ class MeshIntercomService : Service() {
                     _uiState.update { it.copy(discoveredConvoys = list) }
                 }
             }
+            launch {
+                mqttRelay.isRelayConnected.collect { connected ->
+                    _uiState.update { it.copy(isRelayConnected = connected) }
+                }
+            }
+            launch {
+                crashMonitor.countdownUi.collect { cd ->
+                    _uiState.update { it.copy(crashCountdown = cd) }
+                }
+            }
         }
     }
 
@@ -402,7 +572,7 @@ class MeshIntercomService : Service() {
             it.connectionState != PeerConnectionState.OUT_OF_RANGE_WAITING
         }
         updateNotification(
-            convoyName = _uiState.value.activeConvoy?.convoyName ?: "Touring",
+            convoyName = _uiState.value.activeConvoy?.convoyName ?: "KONVOX",
             connectedCount = activePeers,
             muted = nextMuted
         )
@@ -411,9 +581,71 @@ class MeshIntercomService : Service() {
     private fun handleOutgoingQuickAlert(alertType: QuickAlertType) {
         val s = currentStrings()
         meshRouter.originateQuickAlert(alertType)
+        if (alertType == QuickAlertType.HAZARD_AHEAD && _uiState.value.localGpsFix != null) {
+            handleDropWaypoint(WaypointCategory.POTHOLE)
+        }
         audioController.playRisingEarcon()
         vibrateNotice()
-        appendEventLog("📤 ${alertType.emoji} ${alertType.buttonLabel(s)}")
+        appendEventLog("[ALERT] ${alertType.buttonLabel(s)}")
+    }
+
+    private fun handleDropWaypoint(category: WaypointCategory) {
+        val fix = _uiState.value.localGpsFix
+        if (fix == null) {
+            appendEventLog("[GPS] ${currentStrings().mapWaitingGpsFix}")
+            return
+        }
+        val wp = ConvoyWaypoint(
+            waypointId = Random.nextInt(1, Int.MAX_VALUE),
+            originNodeId = prefs.nodeId,
+            senderName = prefs.riderName,
+            category = category,
+            latitude = fix.latitude,
+            longitude = fix.longitude,
+            headingDeg = fix.headingDeg,
+            ttlMinutes = if (category == WaypointCategory.REGROUP_POINT) 180 else 45,
+            createdAtEpochSec = System.currentTimeMillis() / 1000L,
+            label = ""
+        )
+        val active = hazardEngine.addOrUpdateWaypoint(wp)
+        _uiState.update { it.copy(waypoints = active) }
+        meshRouter.originateWaypoint(wp)
+        audioController.playRisingEarcon()
+        vibrateNotice()
+        appendEventLog("[PIN] ${category.label(currentStrings())}")
+    }
+
+    private fun handleOutgoingRiderStatus(status: RiderStatusType) {
+        val fix = _uiState.value.localGpsFix
+        meshRouter.originateRiderStatus(
+            status = status,
+            senderName = prefs.riderName,
+            latitude = fix?.latitude,
+            longitude = fix?.longitude
+        )
+        audioController.playRisingEarcon()
+        vibrateNotice()
+        appendEventLog("[STATUS] ${status.buttonLabel(currentStrings())}")
+    }
+
+    private fun handleCancelCrashCountdown() {
+        val wasSent = crashMonitor.cancelCountdown()
+        if (wasSent) {
+            val fix = _uiState.value.localGpsFix
+            meshRouter.originateSosAlert(
+                SosAlertEvent(
+                    originNodeId = prefs.nodeId,
+                    senderName = prefs.riderName,
+                    state = SosStateType.CANCELLED_OK,
+                    latitude = fix?.latitude ?: 0.0,
+                    longitude = fix?.longitude ?: 0.0,
+                    peakGForce = 0f,
+                    preImpactSpeedKmh = 0,
+                    batteryPercent = readBatteryPercent(),
+                    timestampEpochSec = System.currentTimeMillis() / 1000L
+                )
+            )
+        }
     }
 
     private fun applyLanguage(language: AppLanguage) {
@@ -423,7 +655,7 @@ class MeshIntercomService : Service() {
                 it.connectionState != PeerConnectionState.OUT_OF_RANGE_WAITING
             }
             updateNotification(
-                convoyName = _uiState.value.activeConvoy?.convoyName ?: "Touring",
+                convoyName = _uiState.value.activeConvoy?.convoyName ?: "KONVOX",
                 connectedCount = activePeers,
                 muted = audioController.isMicMuted
             )
@@ -433,6 +665,11 @@ class MeshIntercomService : Service() {
     private fun applyVoiceAlertsEnabled(enabled: Boolean) {
         prefs.voiceAlertsEnabled = enabled
         audioController.voiceAlertsEnabled = enabled
+    }
+
+    private fun applyCrashDetectionEnabled(enabled: Boolean) {
+        prefs.crashDetectionEnabled = enabled
+        crashMonitor.isEnabled = enabled
     }
 
     private fun appendEventLog(message: String) {
@@ -445,7 +682,7 @@ class MeshIntercomService : Service() {
     private fun setupMediaButtonSession() {
         if (mediaSession != null) return
         try {
-            mediaSession = MediaSessionCompat(this, "RiderMeshHelmetButton").apply {
+            mediaSession = MediaSessionCompat(this, "KonvoxHelmetButton").apply {
                 setCallback(object : MediaSessionCompat.Callback() {
                     override fun onMediaButtonEvent(mediaButtonEvent: Intent?): Boolean {
                         if (!_uiState.value.twsButtonMuteEnabled) return false
@@ -516,7 +753,7 @@ class MeshIntercomService : Service() {
         try {
             if (wakeLock == null) {
                 val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "RiderMesh::TouringMeshWakeLock").apply {
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "KONVOX::TouringMeshWakeLock").apply {
                     setReferenceCounted(false)
                     acquire(10 * 60 * 60 * 1000L)
                 }
@@ -528,7 +765,7 @@ class MeshIntercomService : Service() {
                 } else {
                     WifiManager.WIFI_MODE_FULL_HIGH_PERF
                 }
-                wifiLock = wm.createWifiLock(mode, "RiderMesh::LowLatencyMeshLock").apply {
+                wifiLock = wm.createWifiLock(mode, "KONVOX::LowLatencyMeshLock").apply {
                     setReferenceCounted(false)
                     acquire()
                 }
@@ -553,12 +790,21 @@ class MeshIntercomService : Service() {
     private fun promoteToForeground(convoyName: String, connectedCount: Int, muted: Boolean) {
         val notification = buildNotification(convoyName, connectedCount, muted)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
+            val hasLoc = ContextCompat.checkSelfPermission(
+                this, Manifest.permission.ACCESS_FINE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(
+                    this, Manifest.permission.ACCESS_COARSE_LOCATION
+                ) == PackageManager.PERMISSION_GRANTED
+            val fgsTypes = if (hasLoc) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            } else {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-            )
+            }
+            startForeground(NOTIFICATION_ID, notification, fgsTypes)
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
@@ -590,12 +836,12 @@ class MeshIntercomService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val micStatus = if (muted) "🔇 ${s.notifMicMuted}" else "🎙️ ${s.notifMicActive}"
+        val micStatus = if (muted) s.notifMicMuted else s.notifMicActive
         val peerStatus = if (connectedCount == 0) s.notifSearchingPeers else s.notifPeersConnected(connectedCount)
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_speakerphone)
-            .setContentTitle("RiderMesh • $convoyName")
+            .setContentTitle("KONVOX • $convoyName")
             .setContentText("$peerStatus • $micStatus")
             .setContentIntent(openAppIntent)
             .setOngoing(true)
@@ -619,10 +865,10 @@ class MeshIntercomService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "RiderMesh Offline Touring Intercom",
+                "KONVOX Hybrid Touring Intercom",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Keeps offline mesh intercom active while screen is locked"
+                description = "Keeps offline mesh intercom and convoy radar active while screen is locked"
                 setShowBadge(false)
             }
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -656,9 +902,13 @@ class MeshIntercomService : Service() {
     private fun terminateRideAndStop() {
         heartbeatJob?.cancel()
         heartbeatJob = null
+        crashMonitor.stop()
+        locationEngine.stop()
+        mqttRelay.stopRelay()
         bleBridge.stopConvoyBridge()
         meshTransport.stopConvoyMesh()
         meshRouter.clearAll()
+        hazardEngine.clear()
         audioController.stopFullDuplexSession()
         abandonCommunicationAudioFocus()
         releasePowerAndWifiLocks()
@@ -674,7 +924,12 @@ class MeshIntercomService : Service() {
                 isRideActive = false,
                 activeConvoy = null,
                 peers = emptyList(),
+                waypoints = emptyList(),
+                activeSosAlert = null,
+                latestStatusBanner = null,
+                crashCountdown = CrashCountdownUiState(),
                 isMicMuted = false,
+                isRelayConnected = false,
                 latestQuickAlert = null
             )
         }
@@ -687,6 +942,9 @@ class MeshIntercomService : Service() {
         if (instance === this) instance = null
         heartbeatJob?.cancel()
         uiSyncJob?.cancel()
+        crashMonitor.destroy()
+        locationEngine.stop()
+        mqttRelay.destroy()
         bleBridge.destroy()
         meshTransport.destroy()
         audioController.destroy()

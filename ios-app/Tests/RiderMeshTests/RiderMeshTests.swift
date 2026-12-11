@@ -116,4 +116,60 @@ final class RiderMeshTests: XCTestCase {
         }
         XCTAssertTrue((8...160).contains(lastLen))
     }
+
+    func testPkceRfc7636VectorAndRelayCryptoParity() {
+        let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+        XCTAssertEqual(SupabaseAuthClient.computeS256Challenge(verifier), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+
+        let key = RelayCryptoBox.deriveKey(convoyId: "k8p2", pinVerifier: "deadbeef")
+        let topic = RelayCryptoBox.deriveTopic(convoyId: "k8p2", pinVerifier: "deadbeef")
+        XCTAssertEqual(key.count, 32)
+        XCTAssertEqual(topic, "ridermesh/v2/fbfa703e2c46e41c78cffe68")
+
+        let iv = Data([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
+        let plain = Data("KONVOX-V2-PARITY".utf8)
+        let enc = RelayCryptoBox.encrypt(plaintext: plain, key32: key, fixedIv12: iv)!
+        XCTAssertEqual(enc.first, RelayCryptoBox.envelopeVersion)
+        XCTAssertEqual(RelayCryptoBox.decrypt(envelope: enc, key32: key), plain)
+        XCTAssertNil(RelayCryptoBox.decrypt(envelope: enc, key32: RelayCryptoBox.deriveKey(convoyId: "k8p2", pinVerifier: "00000000")))
+    }
+
+    func testV2PacketsDualPathRouterHazardAndCrashDetector() {
+        let fix = LocalGpsFix(latitude: -6.8167, longitude: 107.6186, speedKmh: 64.5, headingDeg: 135.2, altitudeMeters: 1240, accuracyMeters: 4, timestampMs: 1000)
+        let gpsDec = MeshPacket.decodeGpsPayload(MeshPacket.encodeGpsPayload(fix: fix), timestampMs: 1000)!
+        XCTAssertEqual(gpsDec.latitude, fix.latitude, accuracy: 0.0001)
+        XCTAssertEqual(gpsDec.speedKmh, 64.5, accuracy: 0.2)
+
+        let sos = SosAlertEvent(originNodeId: "aaaa1111", senderName: "Budi", state: .autoCrash, latitude: -6.825, longitude: 107.625, peakGForce: 4.9, preImpactSpeedKmh: 58, batteryPercent: 76, timestampEpochSec: 1700000100, medicalTag: "Gol.O 0812345")
+        let sosDec = MeshPacket.decodeSosPayload(MeshPacket.encodeSosPayload(sos), originNodeId: "aaaa1111")!
+        XCTAssertEqual(sosDec.medicalTag, "Gol.O 0812345")
+        XCTAssertEqual(sosDec.preImpactSpeedKmh, 58)
+
+        var relayCount = 0
+        let router = MeshRouter(rawLocalNodeId: "aaaa1111", sendToDirectEndpoints: { _, _ in }, sendToInternetRelay: { _ in relayCount += 1 })
+        router.onDirectEndpointConnected(endpointId: "ep_b", peerNodeIdRaw: "bbbb2222", initialDisplayName: "Budi", nowMs: 1000)
+        router.originateAudioFrame(seqNum: 1, opusBytes: Data([1, 2, 3]))
+        XCTAssertEqual(relayCount, 0)
+
+        let remoteGps = MeshPacket(type: MeshPacket.typeGpsTelemetry, originNodeId: "cccc3333", seqNum: 5, hopCount: 1, remainingTtl: 5, payload: MeshPacket.encodeGpsPayload(fix: fix)).encode()
+        router.onPacketReceived(fromEndpointId: MeshRouter.internetRelayEndpointId, rawBytes: remoteGps, nowMs: 2000)
+        XCTAssertEqual(router.sweepAndSnapshotPeers(nowMs: 5000).first(where: { $0.nodeId == "cccc3333" })?.connectionState, .internetRelayOnly)
+        XCTAssertEqual(router.sweepAndSnapshotPeers(nowMs: 30000).first(where: { $0.nodeId == "cccc3333" })?.isLastSeenPinFrozen, true)
+
+        let hz = HazardProximityEngine(localNodeId: "bbbb2222")
+        hz.addOrUpdateWaypoint(ConvoyWaypoint(waypointId: 11, originNodeId: "aaaa1111", senderName: "Raka", category: .pothole, latitude: -6.8100, longitude: 107.6100, headingDeg: 0, ttlMinutes: 45, createdAtEpochSec: 1000), nowEpochSec: 1000)
+        var hits = 0
+        hz.evaluateFix(LocalGpsFix(latitude: -6.8104, longitude: 107.6100, speedKmh: 45, headingDeg: 5, timestampMs: 1_102_000), nowEpochSec: 1102) { _, _ in hits += 1 }
+        XCTAssertEqual(hits, 1)
+
+        let sm = CrashDetectorStateMachine()
+        sm.onSpeedSample(52, nowMs: 10000)
+        sm.onImuSample(accelG: 5.2, gyroRadS: 5.0, nowMs: 10200)
+        sm.onSpeedSample(0, nowMs: 15500)
+        _ = sm.tick(nowMs: 15500)
+        XCTAssertEqual(sm.phase, .countdown)
+        var sosRes: SosStateType?
+        for sec in 1...15 { sosRes = sm.tick(nowMs: 15500 + Int64(sec) * 1000) }
+        XCTAssertEqual(sosRes, .autoCrash)
+    }
 }

@@ -1,6 +1,7 @@
 package id.touring.ridermesh.model
 
 import id.touring.ridermesh.ui.i18n.AppStrings
+import id.touring.ridermesh.ui.icons.KonvoxIconKind
 import java.security.MessageDigest
 import java.util.Locale
 
@@ -12,7 +13,7 @@ data class ConvoyConfig(
     val isPinProtected: Boolean get() = pinCode.isNotBlank()
     val pinVerifier: String get() = computePinVerifier(convoyId, pinCode)
 
-    fun toQrPayload(): String = "RIDERMESH|1|$convoyId|$convoyName|$pinCode"
+    fun toQrPayload(): String = "KONVOX|2|$convoyId|$convoyName|$pinCode"
 
     companion object {
         fun computePinVerifier(convoyId: String, pinCode: String): String {
@@ -24,7 +25,7 @@ data class ConvoyConfig(
 
         fun fromQrPayload(payload: String): ConvoyConfig? {
             val parts = payload.trim().split("|")
-            if (parts.size < 5 || parts[0] != "RIDERMESH") return null
+            if (parts.size < 5 || (parts[0] != "KONVOX" && parts[0] != "RIDERMESH")) return null
             val id = parts[2].trim()
             val name = parts[3].trim().ifBlank { "Touring" }
             val pin = parts[4].trim()
@@ -46,8 +47,115 @@ data class DiscoveredConvoy(
 enum class PeerConnectionState {
     DIRECT_1_HOP,
     RELAYED_MULTI_HOP,
+    INTERNET_RELAY_ONLY,
     OUT_OF_RANGE_WAITING
 }
+
+data class LocalGpsFix(
+    val latitude: Double,
+    val longitude: Double,
+    val speedKmh: Float = 0f,
+    val headingDeg: Float = 0f,
+    val altitudeMeters: Int = 0,
+    val accuracyMeters: Int = 10,
+    val timestampMs: Long = System.currentTimeMillis()
+)
+
+enum class WaypointCategory(
+    val code: Byte,
+    val iconKind: KonvoxIconKind
+) {
+    POTHOLE(code = 1, iconKind = KonvoxIconKind.HAZARD_TRIANGLE),
+    SLIPPERY_GRAVEL(code = 2, iconKind = KonvoxIconKind.HAZARD_TRIANGLE),
+    ROAD_CLOSED(code = 3, iconKind = KonvoxIconKind.PULL_OVER),
+    REGROUP_POINT(code = 4, iconKind = KonvoxIconKind.REGROUP_FLAG);
+
+    val isHazard: Boolean get() = this != REGROUP_POINT
+
+    fun label(strings: AppStrings): String = when (this) {
+        POTHOLE -> strings.hazardPotholeLabel
+        SLIPPERY_GRAVEL -> strings.hazardGravelLabel
+        ROAD_CLOSED -> strings.hazardClosedLabel
+        REGROUP_POINT -> strings.regroupPointLabel
+    }
+
+    companion object {
+        fun fromCode(code: Byte): WaypointCategory? = entries.find { it.code == code }
+    }
+}
+
+data class ConvoyWaypoint(
+    val waypointId: Int,
+    val originNodeId: String,
+    val senderName: String,
+    val category: WaypointCategory,
+    val latitude: Double,
+    val longitude: Double,
+    val headingDeg: Float?,
+    val ttlMinutes: Int,
+    val createdAtEpochSec: Long,
+    val label: String = ""
+)
+
+enum class SosStateType(val code: Byte) {
+    AUTO_CRASH(1),
+    MANUAL_SOS(2),
+    CANCELLED_OK(3);
+
+    companion object {
+        fun fromCode(code: Byte): SosStateType? = entries.find { it.code == code }
+    }
+}
+
+data class SosAlertEvent(
+    val originNodeId: String,
+    val senderName: String,
+    val state: SosStateType,
+    val latitude: Double,
+    val longitude: Double,
+    val peakGForce: Float,
+    val preImpactSpeedKmh: Int,
+    val batteryPercent: Int,
+    val timestampEpochSec: Long,
+    val medicalTag: String = ""
+)
+
+enum class RiderStatusType(
+    val code: Byte,
+    val iconKind: KonvoxIconKind
+) {
+    FUEL_STOP(code = 1, iconKind = KonvoxIconKind.FUEL_NOZZLE),
+    TRAFFIC_HOLD(code = 2, iconKind = KonvoxIconKind.TRAFFIC_SIGNAL),
+    BIKE_CHECK(code = 3, iconKind = KonvoxIconKind.WRENCH_CHECK),
+    RIDE_TO_REGROUP(code = 4, iconKind = KonvoxIconKind.REGROUP_FLAG);
+
+    fun buttonLabel(strings: AppStrings): String = when (this) {
+        FUEL_STOP -> strings.statusFuelBtn
+        TRAFFIC_HOLD -> strings.statusTrafficBtn
+        BIKE_CHECK -> strings.statusCheckBtn
+        RIDE_TO_REGROUP -> strings.statusRegroupBtn
+    }
+
+    fun spokenText(strings: AppStrings): String = when (this) {
+        FUEL_STOP -> strings.statusFuelSpoken
+        TRAFFIC_HOLD -> strings.statusTrafficSpoken
+        BIKE_CHECK -> strings.statusCheckSpoken
+        RIDE_TO_REGROUP -> strings.statusRegroupSpoken
+    }
+
+    companion object {
+        fun fromCode(code: Byte): RiderStatusType? = entries.find { it.code == code }
+    }
+}
+
+data class RiderStatusBanner(
+    val originNodeId: String,
+    val senderName: String,
+    val status: RiderStatusType,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val timestampMs: Long = System.currentTimeMillis()
+)
 
 data class RiderPeer(
     val nodeId: String,
@@ -61,17 +169,25 @@ data class RiderPeer(
     val isSpeaking: Boolean = false,
     val isMuted: Boolean = false,
     val connectionState: PeerConnectionState = PeerConnectionState.DIRECT_1_HOP,
-    val lastSeenMs: Long = System.currentTimeMillis()
+    val lastSeenMs: Long = System.currentTimeMillis(),
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val speedKmh: Float = 0f,
+    val headingDeg: Float = 0f,
+    val altitudeMeters: Int = 0,
+    val lastGpsUpdateMs: Long = 0L,
+    val isLastSeenPinFrozen: Boolean = false,
+    val latestStatus: RiderStatusType? = null
 )
 
 enum class QuickAlertType(
     val code: Byte,
-    val emoji: String
+    val iconKind: KonvoxIconKind
 ) {
-    WAIT_FOR_ME(code = 1, emoji = "⏳"),
-    HAZARD_AHEAD(code = 2, emoji = "⚠️"),
-    NEED_FUEL(code = 3, emoji = "⛽"),
-    PULL_OVER(code = 4, emoji = "🛑");
+    WAIT_FOR_ME(code = 1, iconKind = KonvoxIconKind.WAIT_CLOCK),
+    HAZARD_AHEAD(code = 2, iconKind = KonvoxIconKind.HAZARD_TRIANGLE),
+    NEED_FUEL(code = 3, iconKind = KonvoxIconKind.FUEL_NOZZLE),
+    PULL_OVER(code = 4, iconKind = KonvoxIconKind.PULL_OVER);
 
     fun buttonLabel(strings: AppStrings): String = when (this) {
         WAIT_FOR_ME -> strings.alertWaitBtn

@@ -1,10 +1,12 @@
 import Foundation
 
-/// Swift port of Stateless Managed-Flooding Mesh Router & Convoy Presence Tracker.
+/// Swift port of Stateless Dual-Path Managed-Flooding Mesh Router & Convoy Presence Tracker.
 final class MeshRouter {
     static let dedupWindowPerPeer = 320
+    static let internetRelayEndpointId = "relay:mqtt"
     static let peerSpeakingTimeoutMs: Int64 = 380
     static let peerOutOfRangeTimeoutMs: Int64 = 7_500
+    static let relayOutOfRangeTimeoutMs: Int64 = 22_000
 
     let localNodeId: String
 
@@ -15,6 +17,10 @@ final class MeshRouter {
     private let onPeerJoined: (RiderPeer) -> Void
     private let onPeerOutOfRange: (RiderPeer) -> Void
     private let onPeerRejoined: (RiderPeer) -> Void
+    private let sendToInternetRelay: (Data) -> Void
+    private let onWaypointReceived: (ConvoyWaypoint) -> Void
+    private let onSosAlertReceived: (SosAlertEvent) -> Void
+    private let onRiderStatusReceived: (RiderStatusBanner) -> Void
 
     private var endpointToNodeId: [String: String] = [:]
     private var nodeIdToEndpoint: [String: String] = [:]
@@ -34,15 +40,35 @@ final class MeshRouter {
         var audioGear: String = "TWS/BT"
         var isMuted: Bool = false
         var lastAudioPacketMs: Int64 = 0
-        var lastSeenMs: Int64 = 0
+        var lastLocalMeshSeenMs: Int64 = 0
+        var lastInternetRelaySeenMs: Int64 = 0
         var isOutOfRangeNotified: Bool = false
+        var latitude: Double? = nil
+        var longitude: Double? = nil
+        var speedKmh: Double = 0
+        var headingDeg: Double = 0
+        var altitudeMeters: Int = 0
+        var lastGpsUpdateMs: Int64 = 0
+        var latestStatus: RiderStatusType? = nil
 
-        init(nodeId: String, displayName: String, hopCount: Int = 1, viaNodeId: String? = nil, lastSeenMs: Int64 = 0) {
+        var lastSeenMs: Int64 {
+            max(lastLocalMeshSeenMs, lastInternetRelaySeenMs)
+        }
+
+        init(
+            nodeId: String,
+            displayName: String,
+            hopCount: Int = 1,
+            viaNodeId: String? = nil,
+            lastLocalMeshSeenMs: Int64 = 0,
+            lastInternetRelaySeenMs: Int64 = 0
+        ) {
             self.nodeId = nodeId
             self.displayName = displayName
             self.hopCount = hopCount
             self.viaNodeId = viaNodeId
-            self.lastSeenMs = lastSeenMs
+            self.lastLocalMeshSeenMs = lastLocalMeshSeenMs
+            self.lastInternetRelaySeenMs = lastInternetRelaySeenMs
         }
     }
 
@@ -53,7 +79,11 @@ final class MeshRouter {
         onQuickAlertReceived: @escaping (String, String, QuickAlertType) -> Void = { _, _, _ in },
         onPeerJoined: @escaping (RiderPeer) -> Void = { _ in },
         onPeerOutOfRange: @escaping (RiderPeer) -> Void = { _ in },
-        onPeerRejoined: @escaping (RiderPeer) -> Void = { _ in }
+        onPeerRejoined: @escaping (RiderPeer) -> Void = { _ in },
+        sendToInternetRelay: @escaping (Data) -> Void = { _ in },
+        onWaypointReceived: @escaping (ConvoyWaypoint) -> Void = { _ in },
+        onSosAlertReceived: @escaping (SosAlertEvent) -> Void = { _ in },
+        onRiderStatusReceived: @escaping (RiderStatusBanner) -> Void = { _ in }
     ) {
         self.localNodeId = MeshPacket.normalizeNodeId(rawLocalNodeId)
         self.sendToDirectEndpoints = sendToDirectEndpoints
@@ -62,6 +92,10 @@ final class MeshRouter {
         self.onPeerJoined = onPeerJoined
         self.onPeerOutOfRange = onPeerOutOfRange
         self.onPeerRejoined = onPeerRejoined
+        self.sendToInternetRelay = sendToInternetRelay
+        self.onWaypointReceived = onWaypointReceived
+        self.onSosAlertReceived = onSosAlertReceived
+        self.onRiderStatusReceived = onRiderStatusReceived
     }
 
     func onDirectEndpointConnected(
@@ -84,7 +118,7 @@ final class MeshRouter {
             let wasOut = existing.isOutOfRangeNotified
             existing.hopCount = 1
             existing.viaNodeId = nil
-            existing.lastSeenMs = nowMs
+            existing.lastLocalMeshSeenMs = nowMs
             existing.isOutOfRangeNotified = false
             if !initialDisplayName.trimmingCharacters(in: .whitespaces).isEmpty {
                 existing.displayName = initialDisplayName
@@ -98,7 +132,7 @@ final class MeshRouter {
                 displayName: initialDisplayName.isEmpty ? "Rider" : initialDisplayName,
                 hopCount: 1,
                 viaNodeId: nil,
-                lastSeenMs: nowMs
+                lastLocalMeshSeenMs: nowMs
             )
             knownPeers[peerNodeId] = rec
             joinedPeer = toImmutablePeer(rec, nowMs: nowMs)
@@ -151,10 +185,6 @@ final class MeshRouter {
     ) {
         lock.lock()
         let targets = Set(endpointToNodeId.keys)
-        guard !targets.isEmpty else {
-            lock.unlock()
-            return
-        }
 
         let hbSeq = nextControlSeq()
         let hbPacket = MeshPacket(
@@ -174,44 +204,77 @@ final class MeshRouter {
         _ = markSeen(originNodeId: localNodeId, packetType: hbPacket.type, seqNum: hbPacket.seqNum)
         let hbEncoded = hbPacket.encode()
 
-        let pingSeq = nextControlSeq()
-        let pingPacket = MeshPacket(
-            type: MeshPacket.typePing,
-            originNodeId: localNodeId,
-            seqNum: pingSeq,
-            hopCount: 1,
-            remainingTtl: MeshPacket.defaultMaxTtl,
-            payload: MeshPacket.encodePingPayload(sentTimestampMs: nowMs)
-        )
-        _ = markSeen(originNodeId: localNodeId, packetType: pingPacket.type, seqNum: pingPacket.seqNum)
-        let pingEncoded = pingPacket.encode()
+        var pingEncoded: Data?
+        if !targets.isEmpty {
+            let pingSeq = nextControlSeq()
+            let pingPacket = MeshPacket(
+                type: MeshPacket.typePing,
+                originNodeId: localNodeId,
+                seqNum: pingSeq,
+                hopCount: 1,
+                remainingTtl: MeshPacket.defaultMaxTtl,
+                payload: MeshPacket.encodePingPayload(sentTimestampMs: nowMs)
+            )
+            _ = markSeen(originNodeId: localNodeId, packetType: pingPacket.type, seqNum: pingPacket.seqNum)
+            pingEncoded = pingPacket.encode()
+        }
         lock.unlock()
 
-        sendToDirectEndpoints(targets, hbEncoded)
-        sendToDirectEndpoints(targets, pingEncoded)
+        if !targets.isEmpty {
+            sendToDirectEndpoints(targets, hbEncoded)
+        }
+        sendToInternetRelay(hbEncoded)
+        if let pingEncoded, !targets.isEmpty {
+            sendToDirectEndpoints(targets, pingEncoded)
+        }
     }
 
     func originateQuickAlert(_ alertType: QuickAlertType) {
+        originateRelayablePacket(type: MeshPacket.typeQuickAlert, ttl: MeshPacket.defaultMaxTtl, payload: Data([alertType.rawValue]))
+    }
+
+    func originateGpsFix(_ fix: LocalGpsFix) {
+        originateRelayablePacket(type: MeshPacket.typeGpsTelemetry, ttl: MeshPacket.defaultMaxTtl, payload: MeshPacket.encodeGpsPayload(fix: fix))
+    }
+
+    func originateWaypoint(_ wp: ConvoyWaypoint) {
+        originateRelayablePacket(type: MeshPacket.typeHazardWaypoint, ttl: MeshPacket.defaultMaxTtl, payload: MeshPacket.encodeWaypointPayload(wp))
+    }
+
+    func originateSosAlert(_ event: SosAlertEvent) {
+        originateRelayablePacket(type: MeshPacket.typeSosCrashAlert, ttl: MeshPacket.sosMaxTtl, payload: MeshPacket.encodeSosPayload(event))
+    }
+
+    func originateRiderStatus(_ status: RiderStatusType, senderName: String, latitude: Double?, longitude: Double?) {
+        let payload = MeshPacket.encodeRiderStatusPayload(
+            status: status,
+            senderName: senderName,
+            latitude: latitude,
+            longitude: longitude
+        )
+        originateRelayablePacket(type: MeshPacket.typeRiderStatus, ttl: MeshPacket.defaultMaxTtl, payload: payload)
+    }
+
+    private func originateRelayablePacket(type: UInt8, ttl: Int, payload: Data) {
         lock.lock()
         let targets = Set(endpointToNodeId.keys)
-        guard !targets.isEmpty else {
-            lock.unlock()
-            return
-        }
         let seq = nextControlSeq()
         let packet = MeshPacket(
-            type: MeshPacket.typeQuickAlert,
+            type: type,
             originNodeId: localNodeId,
             seqNum: seq,
             hopCount: 1,
-            remainingTtl: MeshPacket.defaultMaxTtl,
-            payload: Data([alertType.rawValue])
+            remainingTtl: ttl,
+            payload: payload
         )
         _ = markSeen(originNodeId: localNodeId, packetType: packet.type, seqNum: packet.seqNum)
         let encoded = packet.encode()
         lock.unlock()
 
-        sendToDirectEndpoints(targets, encoded)
+        if !targets.isEmpty {
+            sendToDirectEndpoints(targets, encoded)
+        }
+        sendToInternetRelay(encoded)
     }
 
     func onPacketReceived(
@@ -222,15 +285,10 @@ final class MeshRouter {
         guard let packet = MeshPacket.decode(rawBytes) else { return }
         guard packet.originNodeId != localNodeId else { return }
 
+        let fromRelay = (fromEndpointId == Self.internetRelayEndpointId)
+        if fromRelay && packet.type == MeshPacket.typeAudioOpus { return }
+
         lock.lock()
-        guard markSeen(originNodeId: packet.originNodeId, packetType: packet.type, seqNum: packet.seqNum) else {
-            lock.unlock()
-            return
-        }
-
-        let relayNeighborNodeId = endpointToNodeId[fromEndpointId]
-        let isDirectOrigin = (relayNeighborNodeId == packet.originNodeId) || packet.hopCount == 1
-
         var newPeerCallback: RiderPeer?
         let peer: MutablePeerRecord
         if let existing = knownPeers[packet.originNodeId] {
@@ -239,7 +297,8 @@ final class MeshRouter {
             let created = MutablePeerRecord(
                 nodeId: packet.originNodeId,
                 displayName: "Rider \(packet.originNodeId.prefix(4).uppercased())",
-                lastSeenMs: nowMs
+                lastLocalMeshSeenMs: fromRelay ? 0 : nowMs,
+                lastInternetRelaySeenMs: fromRelay ? nowMs : 0
             )
             knownPeers[packet.originNodeId] = created
             newPeerCallback = toImmutablePeer(created, nowMs: nowMs)
@@ -247,21 +306,35 @@ final class MeshRouter {
         }
 
         let wasOutOfRange = peer.isOutOfRangeNotified
-        peer.lastSeenMs = nowMs
-        peer.isOutOfRangeNotified = false
-
-        if isDirectOrigin && nodeIdToEndpoint[packet.originNodeId] != nil {
-            peer.hopCount = 1
-            peer.viaNodeId = nil
+        if fromRelay {
+            peer.lastInternetRelaySeenMs = nowMs
         } else {
-            peer.hopCount = max(2, packet.hopCount)
-            peer.viaNodeId = relayNeighborNodeId
+            peer.lastLocalMeshSeenMs = nowMs
+            let relayNeighborNodeId = endpointToNodeId[fromEndpointId]
+            let isDirectOrigin = (relayNeighborNodeId == packet.originNodeId) || packet.hopCount == 1
+            if isDirectOrigin && nodeIdToEndpoint[packet.originNodeId] != nil {
+                peer.hopCount = 1
+                peer.viaNodeId = nil
+            } else {
+                peer.hopCount = max(2, packet.hopCount)
+                peer.viaNodeId = relayNeighborNodeId
+            }
         }
+        peer.isOutOfRangeNotified = false
+        let rejoinedPeerCallback = (wasOutOfRange && !fromRelay) ? toImmutablePeer(peer, nowMs: nowMs) : nil
 
-        let rejoinedPeerCallback = wasOutOfRange ? toImmutablePeer(peer, nowMs: nowMs) : nil
+        guard markSeen(originNodeId: packet.originNodeId, packetType: packet.type, seqNum: packet.seqNum) else {
+            lock.unlock()
+            if let p = newPeerCallback { onPeerJoined(p) }
+            if let p = rejoinedPeerCallback { onPeerRejoined(p) }
+            return
+        }
 
         var audioCallbackData: (String, Int, Data)?
         var alertCallbackData: (String, String, QuickAlertType)?
+        var waypointCallback: ConvoyWaypoint?
+        var sosCallback: SosAlertEvent?
+        var statusCallback: RiderStatusBanner?
         var pongTargetsAndData: (Set<String>, Data)?
 
         switch packet.type {
@@ -279,7 +352,7 @@ final class MeshRouter {
             }
 
         case MeshPacket.typePing:
-            if let (sentTs, _) = MeshPacket.decodePingPayload(packet.payload) {
+            if !fromRelay, let (sentTs, _) = MeshPacket.decodePingPayload(packet.payload) {
                 let pongSeq = nextControlSeq()
                 let pong = MeshPacket(
                     type: MeshPacket.typePong,
@@ -294,7 +367,8 @@ final class MeshRouter {
             }
 
         case MeshPacket.typePong:
-            if let (origSentTs, targetNode) = MeshPacket.decodePingPayload(packet.payload),
+            if !fromRelay,
+               let (origSentTs, targetNode) = MeshPacket.decodePingPayload(packet.payload),
                targetNode == localNodeId
             {
                 let rtt = min(999, max(2, Int(nowMs - origSentTs)))
@@ -306,15 +380,66 @@ final class MeshRouter {
                 alertCallbackData = (packet.originNodeId, peer.displayName, alert)
             }
 
+        case MeshPacket.typeGpsTelemetry:
+            if let fix = MeshPacket.decodeGpsPayload(packet.payload, timestampMs: nowMs) {
+                peer.latitude = fix.latitude
+                peer.longitude = fix.longitude
+                peer.speedKmh = fix.speedKmh
+                peer.headingDeg = fix.headingDeg
+                peer.altitudeMeters = fix.altitudeMeters
+                peer.lastGpsUpdateMs = nowMs
+            }
+
+        case MeshPacket.typeHazardWaypoint:
+            if let wp = MeshPacket.decodeWaypointPayload(packet.payload, originNodeId: packet.originNodeId) {
+                if !wp.senderName.isEmpty && peer.displayName.hasPrefix("Rider ") {
+                    peer.displayName = wp.senderName
+                }
+                waypointCallback = wp
+            }
+
+        case MeshPacket.typeSosCrashAlert:
+            if let sos = MeshPacket.decodeSosPayload(packet.payload, originNodeId: packet.originNodeId) {
+                if sos.state != .cancelledOk {
+                    peer.latitude = sos.latitude
+                    peer.longitude = sos.longitude
+                    peer.lastGpsUpdateMs = nowMs
+                }
+                sosCallback = sos
+            }
+
+        case MeshPacket.typeRiderStatus:
+            if let st = MeshPacket.decodeRiderStatusPayload(packet.payload) {
+                peer.latestStatus = st.status
+                if let lat = st.latitude, let lon = st.longitude {
+                    peer.latitude = lat
+                    peer.longitude = lon
+                    peer.lastGpsUpdateMs = nowMs
+                }
+                statusCallback = RiderStatusBanner(
+                    originNodeId: packet.originNodeId,
+                    senderName: st.senderName.isEmpty ? peer.displayName : st.senderName,
+                    status: st.status,
+                    latitude: st.latitude,
+                    longitude: st.longitude,
+                    timestampMs: nowMs
+                )
+            }
+
         default:
             break
         }
 
         var relayTargetsAndData: (Set<String>, Data)?
+        var bridgeOutToInternet: Data?
         if let relayPacket = packet.prepareRelayCopy() {
+            let encoded = relayPacket.encode()
             let forwardEndpoints = Set(endpointToNodeId.keys.filter { $0 != fromEndpointId })
             if !forwardEndpoints.isEmpty {
-                relayTargetsAndData = (forwardEndpoints, relayPacket.encode())
+                relayTargetsAndData = (forwardEndpoints, encoded)
+            }
+            if !fromRelay && Self.isRelayBridgeable(packet.type) {
+                bridgeOutToInternet = encoded
             }
         }
         lock.unlock()
@@ -323,8 +448,12 @@ final class MeshRouter {
         if let p = rejoinedPeerCallback { onPeerRejoined(p) }
         if let (origin, seq, opus) = audioCallbackData { onRemoteAudioFrame(origin, seq, opus) }
         if let (origin, senderName, alert) = alertCallbackData { onQuickAlertReceived(origin, senderName, alert) }
-        if let (targets, data) = pongTargetsAndData { sendToDirectEndpoints(targets, data) }
+        if let wp = waypointCallback { onWaypointReceived(wp) }
+        if let sos = sosCallback { onSosAlertReceived(sos) }
+        if let sb = statusCallback { onRiderStatusReceived(sb) }
+        if let (targets, data) = pongTargetsAndData, !targets.isEmpty { sendToDirectEndpoints(targets, data) }
         if let (targets, data) = relayTargetsAndData { sendToDirectEndpoints(targets, data) }
+        if let bridgeData = bridgeOutToInternet { sendToInternetRelay(bridgeData) }
     }
 
     func sweepAndSnapshotPeers(nowMs: Int64 = OpusCodecEngine.currentTimeMs()) -> [RiderPeer] {
@@ -335,9 +464,9 @@ final class MeshRouter {
 
         for rec in knownPeers.values {
             let hasDirectLink = nodeIdToEndpoint[rec.nodeId] != nil
-            let silenceMs = nowMs - rec.lastSeenMs
+            let localSilence = rec.lastLocalMeshSeenMs == 0 ? Int64.max : (nowMs - rec.lastLocalMeshSeenMs)
 
-            if !hasDirectLink && silenceMs > Self.peerOutOfRangeTimeoutMs {
+            if !hasDirectLink && localSilence > Self.peerOutOfRangeTimeoutMs {
                 if !rec.isOutOfRangeNotified {
                     rec.isOutOfRangeNotified = true
                     outOfRangeCallbacks.append(toImmutablePeer(rec, nowMs: nowMs))
@@ -345,6 +474,7 @@ final class MeshRouter {
             } else if hasDirectLink {
                 rec.hopCount = 1
                 rec.viaNodeId = nil
+                rec.isOutOfRangeNotified = false
             }
             list.append(toImmutablePeer(rec, nowMs: nowMs))
         }
@@ -375,17 +505,40 @@ final class MeshRouter {
         lock.unlock()
     }
 
+    private static func isRelayBridgeable(_ type: UInt8) -> Bool {
+        switch type {
+        case MeshPacket.typeHeartbeat,
+             MeshPacket.typeQuickAlert,
+             MeshPacket.typeGpsTelemetry,
+             MeshPacket.typeHazardWaypoint,
+             MeshPacket.typeSosCrashAlert,
+             MeshPacket.typeRiderStatus:
+            return true
+        default:
+            return false
+        }
+    }
+
     private func toImmutablePeer(_ rec: MutablePeerRecord, nowMs: Int64) -> RiderPeer {
         let hasDirect = nodeIdToEndpoint[rec.nodeId] != nil
-        let isOut = !hasDirect && (rec.isOutOfRangeNotified || (nowMs - rec.lastSeenMs > Self.peerOutOfRangeTimeoutMs))
+        let localSilence = rec.lastLocalMeshSeenMs == 0 ? Int64.max : (nowMs - rec.lastLocalMeshSeenMs)
+        let relaySilence = rec.lastInternetRelaySeenMs == 0 ? Int64.max : (nowMs - rec.lastInternetRelaySeenMs)
+        let localAlive = hasDirect || localSilence <= Self.peerOutOfRangeTimeoutMs
+        let relayAlive = relaySilence <= Self.relayOutOfRangeTimeoutMs
+
         let state: PeerConnectionState
-        if isOut {
-            state = .outOfRangeWaiting
-        } else if hasDirect || rec.hopCount <= 1 {
+        if hasDirect {
             state = .direct1Hop
-        } else {
+        } else if localAlive && rec.hopCount <= 1 {
+            state = .direct1Hop
+        } else if localAlive {
             state = .relayedMultiHop
+        } else if relayAlive {
+            state = .internetRelayOnly
+        } else {
+            state = .outOfRangeWaiting
         }
+
         let viaName = rec.viaNodeId.flatMap { knownPeers[$0]?.displayName }
         return RiderPeer(
             nodeId: rec.nodeId,
@@ -396,10 +549,18 @@ final class MeshRouter {
             rttMs: rec.rttMs,
             batteryPercent: rec.batteryPercent,
             audioGear: rec.audioGear,
-            isSpeaking: !isOut && (nowMs - rec.lastAudioPacketMs <= Self.peerSpeakingTimeoutMs),
+            isSpeaking: localAlive && (nowMs - rec.lastAudioPacketMs <= Self.peerSpeakingTimeoutMs),
             isMuted: rec.isMuted,
             connectionState: state,
-            lastSeenMs: rec.lastSeenMs
+            lastSeenMs: rec.lastSeenMs,
+            latitude: rec.latitude,
+            longitude: rec.longitude,
+            speedKmh: rec.speedKmh,
+            headingDeg: rec.headingDeg,
+            altitudeMeters: rec.altitudeMeters,
+            lastGpsUpdateMs: rec.lastGpsUpdateMs,
+            isLastSeenPinFrozen: (state == .outOfRangeWaiting && rec.latitude != nil && rec.longitude != nil),
+            latestStatus: rec.latestStatus
         )
     }
 

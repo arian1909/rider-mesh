@@ -1,4 +1,4 @@
-name: Build RiderMesh (Android APK & iOS Unsigned IPA)
+name: Build KONVOX (Android APK & iOS Unsigned IPA)
 
 on:
   push:
@@ -31,7 +31,7 @@ jobs:
       - name: Upload Android Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: RiderMesh-Android-APK
+          name: KONVOX-Android-APK
           path: app/build/outputs/apk/release/app-release.apk
 
   ios-unsigned-ipa:
@@ -93,10 +93,10 @@ jobs:
             CODE_SIGNING_IDENTITY="" \
             AD_HOC_CODE_SIGNING_ALLOWED=YES
 
-      - name: Package RiderMesh-iOS-Unsigned.ipa
+      - name: Package KONVOX-iOS-Unsigned.ipa
         working-directory: ios-app
         run: |
-          rm -rf Payload RiderMesh-iOS-Unsigned.ipa
+          rm -rf Payload RiderMesh-iOS-Unsigned.ipa KONVOX-iOS-Unsigned.ipa
           mkdir -p Payload
           APP_PATH=$(find build_dd/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
           if [ -z "$APP_PATH" ]; then
@@ -104,11 +104,11 @@ jobs:
             exit 1
           fi
           cp -r "$APP_PATH" Payload/
-          zip -r -y RiderMesh-iOS-Unsigned.ipa Payload
+          zip -r -y KONVOX-iOS-Unsigned.ipa Payload
           rm -rf Payload
 
       - name: Upload iOS Unsigned IPA
         uses: actions/upload-artifact@v4
         with:
-          name: RiderMesh-iOS-Unsigned-IPA
-          path: ios-app/RiderMesh-iOS-Unsigned.ipa
+          name: KONVOX-iOS-Unsigned-IPA
+          path: ios-app/KONVOX-iOS-Unsigned.ipa

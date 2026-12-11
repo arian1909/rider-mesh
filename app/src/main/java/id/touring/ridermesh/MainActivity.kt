@@ -3,6 +3,7 @@ package id.touring.ridermesh
 import android.bluetooth.BluetoothAdapter
 import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -27,6 +28,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import id.touring.ridermesh.system.MeshIntercomService
 import id.touring.ridermesh.system.SystemReadinessManager
 import id.touring.ridermesh.ui.ActiveRideScreen
+import id.touring.ridermesh.ui.AuthAndRegistrationScreen
 import id.touring.ridermesh.ui.HomeLobbyScreen
 import id.touring.ridermesh.ui.RiderMeshViewModel
 import id.touring.ridermesh.ui.TouringGuideDialog
@@ -41,6 +43,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleIncomingAuthIntent(intent)
 
         setContent {
             val themeMode by viewModel.themeMode.collectAsState()
@@ -74,6 +77,18 @@ class MainActivity : ComponentActivity() {
                 val readiness by viewModel.readiness.collectAsState()
                 val riderName by viewModel.riderName.collectAsState()
                 val bikeLabel by viewModel.bikeLabel.collectAsState()
+                val bloodType by viewModel.bloodType.collectAsState()
+                val emergencyContact by viewModel.emergencyContact.collectAsState()
+
+                val isSignedIn by viewModel.isSignedIn.collectAsState()
+                val hasCompletedRegistration by viewModel.hasCompletedRegistration.collectAsState()
+                val isGuestMode by viewModel.isGuestMode.collectAsState()
+                val verifiedEmail by viewModel.verifiedEmail.collectAsState()
+                val isAuthBusy by viewModel.isAuthBusy.collectAsState()
+                val awaitingOtpEmail by viewModel.awaitingOtpEmail.collectAsState()
+                val googleProviderEnabled by viewModel.googleProviderEnabled.collectAsState()
+                val authErrorMessage by viewModel.authErrorMessage.collectAsState()
+
                 val lobbyGear by viewModel.lobbyAudioGear.collectAsState()
                 val isMicTesting by viewModel.isMicPreviewRunning.collectAsState()
                 val micLevel by viewModel.micPreviewLevel.collectAsState()
@@ -81,6 +96,11 @@ class MainActivity : ComponentActivity() {
                 val discoveredConvoys by viewModel.lobbyDiscoveredConvoys.collectAsState()
                 val lastConvoy by viewModel.lastConvoy.collectAsState()
                 val hasDismissedOemHint by viewModel.hasDismissedOemHint.collectAsState()
+
+                val tileCacheRevision by viewModel.tileCacheRevision.collectAsState()
+                val isCachingArea by viewModel.isCachingArea.collectAsState()
+                val cacheDone by viewModel.cacheDone.collectAsState()
+                val cacheTotal by viewModel.cacheTotal.collectAsState()
 
                 var showGuideDialog by rememberSaveable { mutableStateOf(false) }
 
@@ -112,87 +132,151 @@ class MainActivity : ComponentActivity() {
                 }
 
                 Scaffold(containerColor = palette.bgCanvas) { innerPadding ->
-                    if (sessionState.isRideActive) {
-                        ActiveRideScreen(
-                            contentPadding = innerPadding,
-                            strings = strings,
-                            language = language,
-                            themeMode = themeMode,
-                            state = sessionState,
-                            onToggleLanguage = { viewModel.toggleLanguage() },
-                            onCycleThemeMode = { viewModel.cycleThemeMode() },
-                            onToggleMute = { viewModel.toggleRideMute() },
-                            onSendQuickAlert = { viewModel.sendQuickAlert(it) },
-                            onDismissAlertBanner = { MeshIntercomService.dismissQuickAlertBanner() },
-                            onToggleVoiceAlerts = { viewModel.setVoiceAlerts(it) },
-                            onToggleTwsMuteButton = { viewModel.setTwsMuteToggle(it) },
-                            onStopRide = { viewModel.stopActiveRide() }
-                        )
-                    } else {
-                        HomeLobbyScreen(
-                            contentPadding = innerPadding,
-                            strings = strings,
-                            language = language,
-                            themeMode = themeMode,
-                            readiness = readiness,
-                            riderName = riderName,
-                            bikeLabel = bikeLabel,
-                            audioGear = lobbyGear,
-                            isMicTesting = isMicTesting,
-                            micLevel = micLevel,
-                            micVoiceActive = micVoiceDetected,
-                            discoveredConvoys = discoveredConvoys,
-                            lastConvoy = lastConvoy,
-                            hasDismissedOemHint = hasDismissedOemHint,
-                            onSelectLanguage = { viewModel.setLanguage(it) },
-                            onSelectThemeMode = { viewModel.setThemeMode(it) },
-                            onRequestPermissions = {
-                                permissionLauncher.launch(
-                                    SystemReadinessManager.requiredRuntimePermissions().toTypedArray()
-                                )
-                            },
-                            onEnableWifi = {
-                                safeLaunchIntent(SystemReadinessManager.buildWifiToggleIntent()) {
-                                    settingsReturnLauncher.launch(it)
+                    when {
+                        sessionState.isRideActive -> {
+                            ActiveRideScreen(
+                                contentPadding = innerPadding,
+                                strings = strings,
+                                language = language,
+                                themeMode = themeMode,
+                                state = sessionState,
+                                tileCacheManager = viewModel.tileCacheManager,
+                                tileCacheRevision = tileCacheRevision,
+                                isCachingArea = isCachingArea,
+                                cacheDone = cacheDone,
+                                cacheTotal = cacheTotal,
+                                onToggleLanguage = { viewModel.toggleLanguage() },
+                                onCycleThemeMode = { viewModel.cycleThemeMode() },
+                                onToggleMute = { viewModel.toggleRideMute() },
+                                onSendQuickAlert = { viewModel.sendQuickAlert(it) },
+                                onDismissAlertBanner = { MeshIntercomService.dismissQuickAlertBanner() },
+                                onDropWaypoint = { viewModel.dropWaypoint(it) },
+                                onSendRiderStatus = { viewModel.sendRiderStatus(it) },
+                                onTriggerManualSos = { viewModel.triggerManualSos() },
+                                onCancelCrashCountdown = { viewModel.cancelCrashCountdown() },
+                                onDismissSosBanner = { MeshIntercomService.dismissSosBanner() },
+                                onDismissStatusBanner = { MeshIntercomService.dismissStatusBanner() },
+                                onTileReady = { viewModel.notifyTileReady() },
+                                onRequestCacheArea = { lat, lon, isDark ->
+                                    viewModel.prefetchMapArea(lat, lon, isDark)
+                                },
+                                onToggleVoiceAlerts = { viewModel.setVoiceAlerts(it) },
+                                onToggleTwsMuteButton = { viewModel.setTwsMuteToggle(it) },
+                                onToggleCrashDetection = { viewModel.setCrashDetection(it) },
+                                onStopRide = { viewModel.stopActiveRide() }
+                            )
+                        }
+
+                        !isGuestMode && (!isSignedIn || !hasCompletedRegistration) -> {
+                            AuthAndRegistrationScreen(
+                                contentPadding = innerPadding,
+                                strings = strings,
+                                language = language,
+                                themeMode = themeMode,
+                                isSignedIn = isSignedIn,
+                                isBusy = isAuthBusy,
+                                awaitingOtpForEmail = awaitingOtpEmail,
+                                verifiedEmail = verifiedEmail,
+                                googleProviderEnabled = googleProviderEnabled,
+                                authErrorMessage = authErrorMessage,
+                                initialName = riderName,
+                                initialBike = bikeLabel,
+                                initialBloodType = bloodType,
+                                initialEmergencyContact = emergencyContact,
+                                onToggleLanguage = { viewModel.toggleLanguage() },
+                                onCycleThemeMode = { viewModel.cycleThemeMode() },
+                                onStartGoogleSso = {
+                                    val url = viewModel.startGoogleSsoUrl()
+                                    if (url != null) {
+                                        try {
+                                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                        } catch (_: Exception) {
+                                        }
+                                    } else {
+                                        viewModel.markGoogleSsoUnavailableHint(strings.authGoogleDisabledNote)
+                                    }
+                                },
+                                onEmailSignIn = { e, p -> viewModel.signInWithEmail(e, p) },
+                                onEmailSignUp = { e, p -> viewModel.signUpWithEmail(e, p) },
+                                onVerifyOtp = { e, c -> viewModel.verifyOtp(e, c) },
+                                onCancelOtp = { viewModel.cancelOtpFlow() },
+                                onContinueGuestOffline = { viewModel.continueAsOfflineGuest() },
+                                onSaveRegistration = { n, b, blood, emerg ->
+                                    viewModel.saveRegistrationForm(n, b, blood, emerg)
                                 }
-                            },
-                            onEnableBluetooth = {
-                                val btPrompt = Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)
-                                try {
-                                    settingsReturnLauncher.launch(btPrompt)
-                                } catch (_: Exception) {
+                            )
+                        }
+
+                        else -> {
+                            HomeLobbyScreen(
+                                contentPadding = innerPadding,
+                                strings = strings,
+                                language = language,
+                                themeMode = themeMode,
+                                readiness = readiness,
+                                riderName = riderName,
+                                bikeLabel = bikeLabel,
+                                verifiedEmail = verifiedEmail,
+                                isSignedIn = isSignedIn,
+                                audioGear = lobbyGear,
+                                isMicTesting = isMicTesting,
+                                micLevel = micLevel,
+                                micVoiceActive = micVoiceDetected,
+                                discoveredConvoys = discoveredConvoys,
+                                lastConvoy = lastConvoy,
+                                hasDismissedOemHint = hasDismissedOemHint,
+                                onSelectLanguage = { viewModel.setLanguage(it) },
+                                onSelectThemeMode = { viewModel.setThemeMode(it) },
+                                onRequestPermissions = {
+                                    permissionLauncher.launch(
+                                        SystemReadinessManager.requiredRuntimePermissions().toTypedArray()
+                                    )
+                                },
+                                onEnableWifi = {
+                                    safeLaunchIntent(SystemReadinessManager.buildWifiToggleIntent()) {
+                                        settingsReturnLauncher.launch(it)
+                                    }
+                                },
+                                onEnableBluetooth = {
+                                    val btPrompt = Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)
+                                    try {
+                                        settingsReturnLauncher.launch(btPrompt)
+                                    } catch (_: Exception) {
+                                        safeLaunchIntent(SystemReadinessManager.buildBluetoothSettingsIntent()) {
+                                            settingsReturnLauncher.launch(it)
+                                        }
+                                    }
+                                },
+                                onOpenBluetoothPairing = {
                                     safeLaunchIntent(SystemReadinessManager.buildBluetoothSettingsIntent()) {
                                         settingsReturnLauncher.launch(it)
                                     }
-                                }
-                            },
-                            onOpenBluetoothPairing = {
-                                safeLaunchIntent(SystemReadinessManager.buildBluetoothSettingsIntent()) {
-                                    settingsReturnLauncher.launch(it)
-                                }
-                            },
-                            onEnableLocation = {
-                                safeLaunchIntent(SystemReadinessManager.buildLocationSettingsIntent()) {
-                                    settingsReturnLauncher.launch(it)
-                                }
-                            },
-                            onUnlockBatteryOptimization = {
-                                safeLaunchIntent(
-                                    SystemReadinessManager.buildIgnoreBatteryOptimizationIntent(this@MainActivity)
-                                ) {
-                                    settingsReturnLauncher.launch(it)
-                                }
-                            },
-                            onOpenOemSettings = {
-                                SystemReadinessManager.openOemBackgroundSettings(this@MainActivity)
-                            },
-                            onDismissOemHint = { viewModel.dismissOemHint() },
-                            onOpenGuide = { showGuideDialog = true },
-                            onUpdateProfile = { name, bike -> viewModel.updateProfile(name, bike) },
-                            onToggleMicTest = { viewModel.toggleLobbyMicPreview() },
-                            onCreateConvoy = { name, pin -> viewModel.createAndStartConvoy(name, pin) },
-                            onJoinConvoy = { config -> viewModel.joinConvoy(config) }
-                        )
+                                },
+                                onEnableLocation = {
+                                    safeLaunchIntent(SystemReadinessManager.buildLocationSettingsIntent()) {
+                                        settingsReturnLauncher.launch(it)
+                                    }
+                                },
+                                onUnlockBatteryOptimization = {
+                                    safeLaunchIntent(
+                                        SystemReadinessManager.buildIgnoreBatteryOptimizationIntent(this@MainActivity)
+                                    ) {
+                                        settingsReturnLauncher.launch(it)
+                                    }
+                                },
+                                onOpenOemSettings = {
+                                    SystemReadinessManager.openOemBackgroundSettings(this@MainActivity)
+                                },
+                                onDismissOemHint = { viewModel.dismissOemHint() },
+                                onOpenGuide = { showGuideDialog = true },
+                                onUpdateProfile = { name, bike -> viewModel.updateProfile(name, bike) },
+                                onEditRegistration = { viewModel.openEditRegistration() },
+                                onSignOut = { viewModel.signOutAccount() },
+                                onToggleMicTest = { viewModel.toggleLobbyMicPreview() },
+                                onCreateConvoy = { name, pin -> viewModel.createAndStartConvoy(name, pin) },
+                                onJoinConvoy = { config -> viewModel.joinConvoy(config) }
+                            )
+                        }
                     }
 
                     if (showGuideDialog) {
@@ -208,6 +292,18 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIncomingAuthIntent(intent)
+    }
+
+    private fun handleIncomingAuthIntent(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (data.scheme == "konvox" && data.host == "auth-callback") {
+            viewModel.handleAuthDeepLinkCallback(data.toString())
         }
     }
 

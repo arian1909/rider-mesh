@@ -100,7 +100,9 @@ struct AppStrings {
     let waitingFriendsEmpty: (String) -> String
     let direct1Hop: (String, String) -> String
     let relayMultiHop: (Int, String, String) -> String
+    let internetRelayOnly: String
     let outOfRangeWaiting: String
+    let lastSeenPinFrozen: String
     let quickSignalsTitle: String
     let alertWaitBtn: String
     let alertWaitSpoken: String
@@ -115,6 +117,8 @@ struct AppStrings {
     let voiceAlertsToggleSub: String
     let twsButtonToggleTitle: String
     let twsButtonToggleSub: String
+    let crashDetectionToggleTitle: String
+    let crashDetectionToggleSub: String
     let meshActivityLogTitle: String
     let endTouringBtn: String
     let inviteQrTitle: String
@@ -140,21 +144,91 @@ struct AppStrings {
     let ttsOutOfRange: (String) -> String
     let ttsRejoined: (String) -> String
     let ttsQuickAlertFrom: (String, String) -> String
+    // v2.0 Auth & Cloud Registration
+    let authHeadline: String
+    let authSubheadline: String
+    let authGoogleSsoBtn: String
+    let authGoogleDisabledNote: String
+    let authOrEmailDivider: String
+    let authSignInTab: String
+    let authSignUpTab: String
+    let authEmailLabel: String
+    let authPasswordLabel: String
+    let authSignInBtn: String
+    let authSignUpBtn: String
+    let authOtpTitle: String
+    let authOtpDesc: String
+    let authOtpCodeLabel: String
+    let authOtpVerifyBtn: String
+    let authGuestModeBtn: String
+    let authGuestModeHint: String
+    let authInvalidCredentials: String
+    let regTitle: String
+    let regSubtitle: String
+    let regEmailLabel: String
+    let regNameLabel: String
+    let regBikeLabel: String
+    let regBloodTypeLabel: String
+    let regEmergencyContactLabel: String
+    let regSaveAndEnterBtn: String
+    let regCloudSyncedBadge: String
+    let regGuestLocalBadge: String
+    let editRegistrationBtn: String
+    let signOutBtn: String
+    // v2.0 Hybrid Map, Radar, Hazards, Status & SOS
+    let tabIntercom: String
+    let tabMapRadar: String
+    let transportHybridLive: String
+    let transportMeshOnly: String
+    let mapViewModeTile: String
+    let mapViewModeRadar: String
+    let mapFollowBtn: String
+    let mapFitAllBtn: String
+    let mapCacheAreaBtn: String
+    let mapCachingProgress: (Int, Int) -> String
+    let mapWaitingGpsFix: String
+    let mapNoSignalGridHint: String
+    let hazardDropTitle: String
+    let hazardPotholeLabel: String
+    let hazardGravelLabel: String
+    let hazardClosedLabel: String
+    let regroupPointLabel: String
+    let setRegroupHereBtn: String
+    let riderStatusSectionTitle: String
+    let statusFuelBtn: String
+    let statusFuelSpoken: String
+    let statusTrafficBtn: String
+    let statusTrafficSpoken: String
+    let statusCheckBtn: String
+    let statusCheckSpoken: String
+    let statusRegroupBtn: String
+    let statusRegroupSpoken: String
+    let manualSosBtn: String
+    let sosCountdownTitle: String
+    let sosCountdownDesc: (Int) -> String
+    let sosCancelSafeBtn: String
+    let sosSendNowBtn: String
+    let sosActiveBannerTitle: (String) -> String
+    let sosActiveBannerSub: (String, Int, String) -> String
+    let sosDismissBtn: String
+    let ttsHazardNearby: (String, String, Int) -> String
+    let ttsCrashIncoming: (String) -> String
+    let ttsStatusUpdate: (String, String) -> String
 
     static let indonesian = AppStrings(
-        appTagline: "Interkom Touring Mesh • 100% Offline",
+        appTagline: "Interkom Touring Hybrid • Suara 100% Offline Mesh",
         guideBtn: "Panduan",
         themeSystem: "Sistem",
         themeLight: "Terang",
         themeDark: "Gelap",
         readyBannerTitle: "iPhone Siap Touring!",
-        readyBannerSubtitle: "Wi-Fi Mesh, Jembatan Android & Peredam Angin Aktif",
+        readyBannerSubtitle: "Wi-Fi Mesh, Jembatan Android, GPS & Peredam Angin Aktif",
         setupCardTitle: "Persiapan Sebelum Jalan",
         setupMicTitle: "Izin Mikrofon",
         setupMicSub: "Wajib untuk ngobrol 2-arah & tes suara",
         setupAllowBtn: "Izinkan",
         setupSettingsBtn: "Buka Pengaturan",
-        identityLabel: "Profil Rider di Rombongan",
+        identityLabel: "Profil Rider Terdaftar",
         editBtn: "Ubah",
         btConnectedHint: "Siap ngobrol 2-arah (AirPods / TWS / Interkom)",
         btDisconnectedTitle: "Speaker & Mic iPhone",
@@ -165,10 +239,10 @@ struct AppStrings {
         testMicDetected: "Suara vokal jernih terdeteksi — siap bicara!",
         testMicFiltering: "Hening — deru angin & bising disaring otomatis",
         createConvoyTitle: "BUAT ROMBONGAN TOURING",
-        createConvoySubtitle: "Mulai ruang obrolan offline lintas Android & iPhone",
-        chipBikes: "Multi-Rider Mesh",
+        createConvoySubtitle: "Mulai ruang obrolan offline & peta konvoi live lintas OS",
+        chipBikes: "Mesh Multi-Rider",
         chipFullDuplex: "Open Mic 2-Arah",
-        chipOffline: "Bebas Blankspot",
+        chipOffline: "Kebal Blankspot",
         rejoinLastLabel: "Lanjut Rombongan Terakhir",
         joinBtn: "GABUNG",
         nearbyConvoysTitle: "Rombongan Aktif di Sekitar",
@@ -183,18 +257,18 @@ struct AppStrings {
         saveBtn: "Simpan",
         cancelBtn: "Batal",
         createDialogTitle: "Buat Rombongan Baru",
-        createDialogDesc: "Teman di sekitar (Android & iPhone) otomatis melihat rombongan ini tanpa perlu ketik kode.",
+        createDialogDesc: "Teman di sekitar otomatis melihat rombongan ini sekaligus mengaktifkan relay GPS terenkripsi jarak jauh.",
         convoyNameLabel: "Nama Rombongan",
         defaultConvoyName: "Touring Bareng",
         pinOptionalLabel: "PIN 4 Angka (Opsional)",
-        startMeshNowBtn: "Mulai Mesh Sekarang",
+        startMeshNowBtn: "Mulai KONVOX Sekarang",
         enterPinTitlePrefix: "Masukkan PIN",
         pin4DigitsLabel: "PIN 4 Angka",
         wrongPinError: "PIN tidak cocok dengan rombongan tersebut.",
         manualJoinTitle: "Gabung Pakai Kode",
         manualJoinDesc: "Masukkan Kode 4 Karakter yang tampil di layar HP teman.",
         convoyCodeFieldLabel: "Kode Rombongan (mis. K8P2)",
-        joinMeshBtn: "Gabung Mesh",
+        joinMeshBtn: "Gabung Rombongan",
         noPinBadge: "Tanpa PIN",
         pinPrefix: "PIN",
         closeBtn: "Tutup",
@@ -203,13 +277,15 @@ struct AppStrings {
         micOpenTitle: "OPEN MIC 2-ARAH AKTIF",
         micMutedHint: "Ketuk area ini atau tombol AirPods/TWS untuk bicara lagi",
         micOpenHint: "Peredam angin otomatis aktif • Ketuk untuk Mute sementara",
-        convoyMembersTitle: { n in "Rombongan Aktif (\(n) Motor)" },
-        laggingCountBadge: { n in "\(n) tertinggal" },
+        convoyMembersTitle: { n in "Rombongan Aktif (\(n) Rider)" },
+        laggingCountBadge: { n in "\(n) terputus" },
         youSuffix: "Kamu",
-        waitingFriendsEmpty: { name in "Menunggu teman bergabung ke '\(name)'...\nBuka RiderMesh di HP teman lalu ketuk Gabung." },
-        direct1Hop: { rtt, gear in "Langsung (1 Hop\(rtt)) • \(gear)" },
+        waitingFriendsEmpty: { name in "Menunggu teman bergabung ke '\(name)'...\nBuka KONVOX di HP teman lalu ketuk Gabung." },
+        direct1Hop: { rtt, gear in "Mesh Langsung (1 Hop\(rtt)) • \(gear)" },
         relayMultiHop: { hops, via, rtt in "Estafet Mesh (\(hops) Hop\(via)\(rtt))" },
-        outOfRangeWaiting: "Di Luar Jangkauan • Menunggu Merapat Otomatis",
+        internetRelayOnly: "Relay 4G Terenkripsi • Suara Tunggu Merapat",
+        outOfRangeWaiting: "Di Luar Jangkauan • Menunggu Merapat",
+        lastSeenPinFrozen: "Pin Terakhir Dikunci",
         quickSignalsTitle: "Sinyal Suara Cepat ke Semua Helm (1 Sentuh)",
         alertWaitBtn: "Tungguin!",
         alertWaitSpoken: "minta ditungguin sebentar",
@@ -219,50 +295,120 @@ struct AppStrings {
         alertFuelSpoken: "mengajak mampir SPBU terdekat",
         alertPullOverBtn: "Menepi Dulu",
         alertPullOverSpoken: "mengajak rombongan menepi sebentar",
-        rideOptionsTitle: "Opsi Suara & Kontrol Headset",
-        voiceAlertsToggleTitle: "Pengumuman Suara Putus / Nyambung",
-        voiceAlertsToggleSub: "Beri notif suara di helm saat ada teman tertinggal jauh",
+        rideOptionsTitle: "Opsi Suara, Headset & Deteksi Jatuh",
+        voiceAlertsToggleTitle: "Pengumuman Suara Status & Bahaya",
+        voiceAlertsToggleSub: "Beri notif suara di helm saat teman terpisah atau dekat pin bahaya",
         twsButtonToggleTitle: "Tombol Play/Pause TWS untuk Mute",
         twsButtonToggleSub: "Tekan tombol headset saat ingin mute cepat",
-        meshActivityLogTitle: "Aktivitas Jaringan Mesh",
+        crashDetectionToggleTitle: "Auto Crash & Fall SOS Detector",
+        crashDetectionToggleSub: "Pantau benturan keras saat melaju > 22 km/j dan kirim SOS otomatis",
+        meshActivityLogTitle: "Log Aktivitas KONVOX",
         endTouringBtn: "AKHIRI SESI TOURING",
         inviteQrTitle: "Undang Teman ke Rombongan",
-        inviteQrDesc: { name in "Teman cukup buka RiderMesh dan klik '\(name)' di layar utama, atau masukkan kode:" },
+        inviteQrDesc: { name in "Teman cukup buka KONVOX dan klik '\(name)' di layar utama, atau masukkan kode:" },
         endConfirmTitle: "Akhiri Sesi Touring?",
-        endConfirmDesc: "Koneksi offline mesh akan diputus. (Jika hanya ingin mengunci layar iPhone, tekan tombol Power—interkom tetap aktif di latar belakang).",
+        endConfirmDesc: "Koneksi offline mesh & radar pelacakan akan diputus.",
         endConfirmYes: "Ya, Selesai",
         endConfirmKeepRiding: "Lanjut Riding",
-        guideTitle: "Panduan Cepat RiderMesh",
-        guideSubtitle: "100% Offline Mesh • Lintas iPhone & Android",
+        guideTitle: "Panduan Cepat KONVOX",
+        guideSubtitle: "Suara 100% Offline Mesh • Peta & SOS Hybrid Lintas OS",
         guideStep1Title: "Sambung AirPods / TWS ke iPhone Sendiri",
         guideStep1Body: "Bebas campur alat! Pengguna AirPods, TWS, headset kabel, atau interkom BT cukup koneksi ke HP masing-masing.",
-        guideStep2Title: "Otomatis Terhubung iPhone & Android",
-        guideStep2Body: "Sesama iPhone terhubung via Apple Wi-Fi Mesh berkecepatan tinggi, dan otomatis menjembatani suara dengan teman Android lewat Bluetooth LE L2CAP tanpa internet.",
-        guideStep3Title: "Bebas Tukar Posisi & Auto-Rejoin",
-        guideStep3Body: "Urutan barisan bebas berubah-ubah saat menyalip. Jika ada yang tertinggal di belakang, otomatis tersambung kembali saat merapat tanpa pencet layar.",
+        guideStep2Title: "Hybrid Mesh + Encrypted Relay",
+        guideStep2Body: "Suara ngobrol berjalan 100% offline via Wi-Fi Mesh + BLE L2CAP. Peta GPS, status, & SOS terhubung ganda lewat relay terenkripsi saat ada sinyal.",
+        guideStep3Title: "Bebas Tukar Posisi & Pin Bahaya GPS",
+        guideStep3Body: "Urutan barisan bebas berubah-ubah. Menekan Awas Bahaya menaruh pin koordinat GPS dan memberi peringatan suara bagi motor di belakang.",
         guideStep4Title: "Saran Posisi HP Saat Riding",
-        guideStep4Body: "Taruh iPhone di holder stang atau saku jaket depan agar sinyal Wi-Fi & Bluetooth antar-motor menjangkau lebih jauh.",
+        guideStep4Body: "Taruh iPhone di holder stang atau saku jaket depan agar sinyal mesh dan sensor GPS lebih akurat.",
         guideGotItBtn: "Siap, Mengerti!",
         ttsJoined: { name in "\(name) bergabung" },
-        ttsOutOfRange: { name in "\(name) di luar jangkauan" },
+        ttsOutOfRange: { name in "\(name) keluar jangkauan" },
         ttsRejoined: { name in "\(name) tersambung kembali" },
-        ttsQuickAlertFrom: { sender, msg in "Pesan dari \(sender), \(msg)" }
+        ttsQuickAlertFrom: { sender, msg in "Pesan dari \(sender), \(msg)" },
+        authHeadline: "Masuk & Registrasi Rider",
+        authSubheadline: "Simpan profil motor & kontak darurat SOS sekali saja. Tetap aktif di blankspot tanpa internet.",
+        authGoogleSsoBtn: "Lanjutkan dengan Google (Gmail SSO)",
+        authGoogleDisabledNote: "Google SSO belum diaktifkan di proyek Supabase. Gunakan Login / Daftar Gmail di bawah, atau aktifkan Google OAuth di Dashboard Supabase.",
+        authOrEmailDivider: "ATAU PAKAI EMAIL GMAIL",
+        authSignInTab: "Masuk",
+        authSignUpTab: "Daftar Baru",
+        authEmailLabel: "Alamat Email Gmail",
+        authPasswordLabel: "Kata Sandi (min. 6 karakter)",
+        authSignInBtn: "Masuk Akun",
+        authSignUpBtn: "Daftar Akun",
+        authOtpTitle: "Verifikasi Kode OTP Email",
+        authOtpDesc: "Masukkan kode OTP 6 digit yang dikirim ke Gmail Anda.",
+        authOtpCodeLabel: "Kode OTP 6 Digit",
+        authOtpVerifyBtn: "Verifikasi OTP",
+        authGuestModeBtn: "Masuk Cepat Offline (Tanpa Sinyal)",
+        authGuestModeHint: "Khusus area blankspot. Data hanya disimpan di iPhone.",
+        authInvalidCredentials: "Email atau kata sandi belum cocok.",
+        regTitle: "Lengkapi Data Rider",
+        regSubtitle: "Data tersinkron aman ke akun Gmail (otomatis pulih saat refresh 7-harian atau install ulang).",
+        regEmailLabel: "Email Terverifikasi",
+        regNameLabel: "Nama Panggilan Rider",
+        regBikeLabel: "Jenis / Tipe Motor",
+        regBloodTypeLabel: "Golongan Darah (opsional SOS)",
+        regEmergencyContactLabel: "No. Kontak Darurat Keluarga (opsional)",
+        regSaveAndEnterBtn: "Simpan & Masuk Lobi KONVOX",
+        regCloudSyncedBadge: "Tersinkron Cloud",
+        regGuestLocalBadge: "Lokal Tanpa Login",
+        editRegistrationBtn: "Data Registrasi & SOS",
+        signOutBtn: "Keluar Akun",
+        tabIntercom: "INTERKOM",
+        tabMapRadar: "PETA & RADAR",
+        transportHybridLive: "MESH OFFLINE + RELAY 4G ENKRIPSI",
+        transportMeshOnly: "100% OFFLINE MESH",
+        mapViewModeTile: "PETA LIVE",
+        mapViewModeRadar: "RADAR KOMPAS",
+        mapFollowBtn: "Ikuti",
+        mapFitAllBtn: "Semua",
+        mapCacheAreaBtn: "Cache Area",
+        mapCachingProgress: { done, total in "Simpan Peta \(done)/\(total)" },
+        mapWaitingGpsFix: "Mencari kunci satelit GPS...",
+        mapNoSignalGridHint: "Grid Taktis aktif di blankspot tanpa cache peta",
+        hazardDropTitle: "Pin Bahaya & Titik Kumpul (GPS)",
+        hazardPotholeLabel: "Lubang / Jalan Rusak",
+        hazardGravelLabel: "Pasir / Oli / Licin",
+        hazardClosedLabel: "Jalan Tertutup",
+        regroupPointLabel: "Titik Kumpul Rombongan",
+        setRegroupHereBtn: "Set Titik Kumpul",
+        riderStatusSectionTitle: "Status Cepat Rider",
+        statusFuelBtn: "Isi Bensin",
+        statusFuelSpoken: "mampir isi bensin dulu",
+        statusTrafficBtn: "Tertahan Macet",
+        statusTrafficSpoken: "tertahan lampu merah atau macet",
+        statusCheckBtn: "Cek Motor/Ban",
+        statusCheckSpoken: "berhenti sebentar cek ban atau motor",
+        statusRegroupBtn: "Ke Titik Kumpul",
+        statusRegroupSpoken: "lanjut menuju titik kumpul",
+        manualSosBtn: "SOS DARURAT",
+        sosCountdownTitle: "TERDETEKSI BENTURAN KERAS!",
+        sosCountdownDesc: { sec in "Mengirim sinyal SOS & koordinat ke semua teman dalam \(sec) detik..." },
+        sosCancelSafeBtn: "SAYA AMAN — BATALKAN SOS",
+        sosSendNowBtn: "Kirim SOS Sekarang",
+        sosActiveBannerTitle: { sender in "DARURAT SOS DARI \(sender.uppercased())" },
+        sosActiveBannerSub: { dist, speed, med in "\(dist) • Kec. awal \(speed) km/j\(med)" },
+        sosDismissBtn: "Tandai Ditangani",
+        ttsHazardNearby: { sender, cat, meters in "Peringatan \(cat) dari \(sender), \(meters) meter di depan" },
+        ttsCrashIncoming: { sender in "Peringatan darurat S O S dari \(sender)! Segera cek peta konvoi" },
+        ttsStatusUpdate: { sender, status in "Info dari \(sender), \(status)" }
     )
 
     static let english = AppStrings(
-        appTagline: "Offline Mesh Touring Intercom • Zero Data",
+        appTagline: "Hybrid Touring Intercom • 100% Offline Voice Mesh",
         guideBtn: "Guide",
         themeSystem: "System",
         themeLight: "Light",
         themeDark: "Dark",
         readyBannerTitle: "iPhone Ready to Ride!",
-        readyBannerSubtitle: "Wi-Fi Mesh, Android BLE Bridge & Auto Noise Reduction Ready",
+        readyBannerSubtitle: "Wi-Fi Mesh, Android BLE Bridge, GPS Radar & Wind Filter Ready",
         setupCardTitle: "Quick Pre-Ride Check",
         setupMicTitle: "Microphone Permission",
         setupMicSub: "Required for 2-way voice intercom & mic testing",
         setupAllowBtn: "Allow",
         setupSettingsBtn: "Open Settings",
-        identityLabel: "Your Rider Profile",
+        identityLabel: "Registered Rider Profile",
         editBtn: "Edit",
         btConnectedHint: "Ready for 2-way voice (AirPods / TWS / Intercom)",
         btDisconnectedTitle: "iPhone Speaker & Mic",
@@ -273,7 +419,7 @@ struct AppStrings {
         testMicDetected: "Clear voice detected — ready to talk!",
         testMicFiltering: "Silent — wind & road rumble filtered out",
         createConvoyTitle: "START TOURING CONVOY",
-        createConvoySubtitle: "Launch instant offline mesh across iPhone & Android",
+        createConvoySubtitle: "Launch offline voice mesh & live convoy radar",
         chipBikes: "Multi-Rider Mesh",
         chipFullDuplex: "2-Way Open Mic",
         chipOffline: "Dead-Zone Proof",
@@ -291,18 +437,18 @@ struct AppStrings {
         saveBtn: "Save",
         cancelBtn: "Cancel",
         createDialogTitle: "Start New Convoy",
-        createDialogDesc: "Nearby riders (iPhone & Android) will automatically see this convoy on their home screen.",
+        createDialogDesc: "Nearby riders see this convoy automatically while long-range GPS & SOS sync via encrypted relay.",
         convoyNameLabel: "Convoy Name",
         defaultConvoyName: "Sunday Ride",
         pinOptionalLabel: "4-Digit PIN (Optional)",
-        startMeshNowBtn: "Launch Offline Mesh",
+        startMeshNowBtn: "Launch KONVOX Now",
         enterPinTitlePrefix: "Enter PIN",
         pin4DigitsLabel: "4-Digit PIN",
         wrongPinError: "Incorrect PIN for this convoy.",
         manualJoinTitle: "Join by Convoy Code",
         manualJoinDesc: "Enter the 4-character code shown on your friend's screen.",
         convoyCodeFieldLabel: "Convoy Code (e.g. K8P2)",
-        joinMeshBtn: "Join Mesh",
+        joinMeshBtn: "Join Convoy",
         noPinBadge: "Open Room",
         pinPrefix: "PIN",
         closeBtn: "Dismiss",
@@ -314,10 +460,12 @@ struct AppStrings {
         convoyMembersTitle: { n in "Active Convoy (\(n) Riders)" },
         laggingCountBadge: { n in "\(n) out of range" },
         youSuffix: "You",
-        waitingFriendsEmpty: { name in "Waiting for riders to join '\(name)'...\nOpen RiderMesh on friends' phones and tap Join." },
-        direct1Hop: { rtt, gear in "Direct (1 Hop\(rtt)) • \(gear)" },
+        waitingFriendsEmpty: { name in "Waiting for riders to join '\(name)'...\nOpen KONVOX on friends' phones and tap Join." },
+        direct1Hop: { rtt, gear in "Direct Mesh (1 Hop\(rtt)) • \(gear)" },
         relayMultiHop: { hops, via, rtt in "Mesh Relay (\(hops) Hops\(via)\(rtt))" },
+        internetRelayOnly: "Encrypted 4G Relay • Audio on Standby",
         outOfRangeWaiting: "Out of Range • Waiting to Auto-Rejoin",
+        lastSeenPinFrozen: "Last-Seen Pin Locked",
         quickSignalsTitle: "1-Tap Voice Alerts to All Helmets",
         alertWaitBtn: "Wait Up!",
         alertWaitSpoken: "asks the convoy to wait up",
@@ -327,34 +475,104 @@ struct AppStrings {
         alertFuelSpoken: "needs a gas station stop soon",
         alertPullOverBtn: "Pull Over",
         alertPullOverSpoken: "asks the group to pull over safely",
-        rideOptionsTitle: "Voice Alerts & Headset Controls",
-        voiceAlertsToggleTitle: "Voice Alerts on Disconnect / Rejoin",
-        voiceAlertsToggleSub: "Announce in helmet when a rider falls behind or catches up",
+        rideOptionsTitle: "Voice, Headset & Crash SOS Controls",
+        voiceAlertsToggleTitle: "Voice Alerts on Status & Hazards",
+        voiceAlertsToggleSub: "Announce in helmet for disconnect/rejoin or 85m road hazard pins",
         twsButtonToggleTitle: "Headset Play/Pause Mute Toggle",
         twsButtonToggleSub: "Single-press your headset button to quickly mute/unmute",
-        meshActivityLogTitle: "Mesh Network Activity",
+        crashDetectionToggleTitle: "Auto Crash & Fall SOS Detector",
+        crashDetectionToggleSub: "Monitor severe impacts above 22 km/h for 15s SOS countdown",
+        meshActivityLogTitle: "KONVOX Activity Log",
         endTouringBtn: "END TOURING SESSION",
         inviteQrTitle: "Invite Riders to Convoy",
-        inviteQrDesc: { name in "Friends can simply tap '\(name)' on their RiderMesh home screen, or enter code:" },
+        inviteQrDesc: { name in "Friends can tap '\(name)' on their KONVOX home screen, or enter code:" },
         endConfirmTitle: "End Touring Session?",
-        endConfirmDesc: "Offline mesh audio will disconnect. (To turn off your screen while riding, press the Power button—intercom stays live in the background).",
+        endConfirmDesc: "Offline mesh audio and live radar tracking will stop.",
         endConfirmYes: "End Session",
         endConfirmKeepRiding: "Keep Riding",
-        guideTitle: "RiderMesh Quick Guide",
-        guideSubtitle: "100% Offline Mesh • Cross-Platform iPhone & Android",
+        guideTitle: "KONVOX Quick Guide",
+        guideSubtitle: "100% Offline Voice Mesh • Hybrid Map & Crash SOS",
         guideStep1Title: "Pair Any Headset to Your Own iPhone",
-        guideStep1Body: "Mix gear freely! AirPods, TWS earbuds, wired headsets, or Bluetooth helmet intercoms connect only to each rider's own phone.",
-        guideStep2Title: "Seamless iPhone + Android Mesh",
-        guideStep2Body: "iPhones link via fast Apple Wi-Fi Mesh and automatically bridge audio with Android riders over BLE L2CAP with zero internet.",
-        guideStep3Title: "Overtake Freely & Auto-Rejoin",
-        guideStep3Body: "Swap positions in the pack anytime. Riders who drop behind automatically reconnect when back in range with zero screen taps.",
-        guideStep4Title: "Best Phone Placement for Range",
+        guideStep1Body: "Mix gear freely! AirPods, TWS earbuds, wired headsets, or Bluetooth helmet intercoms pair only to each rider's own phone.",
+        guideStep2Title: "Hybrid Mesh + Encrypted Relay",
+        guideStep2Body: "Voice runs 100% offline over Wi-Fi Mesh + BLE L2CAP. Live GPS pins, status, and SOS auto-extend via encrypted relays when data exists.",
+        guideStep3Title: "Overtake Freely & GPS Hazard Pins",
+        guideStep3Body: "Swap positions anytime. Tapping Hazard Ahead pins exact GPS coordinates and alerts trailing riders within 85 meters.",
+        guideStep4Title: "Best Phone Placement",
         guideStep4Body: "Mount your iPhone on the handlebar or front jacket pocket for maximum wireless range.",
         guideGotItBtn: "Got It, Let's Ride!",
         ttsJoined: { name in "\(name) joined" },
         ttsOutOfRange: { name in "\(name) is out of range" },
         ttsRejoined: { name in "\(name) reconnected" },
-        ttsQuickAlertFrom: { sender, msg in "Alert from \(sender), \(msg)" }
+        ttsQuickAlertFrom: { sender, msg in "Alert from \(sender), \(msg)" },
+        authHeadline: "Rider Sign In & Registration",
+        authSubheadline: "Save your bike profile & SOS contact once. Stays active offline in zero-signal blankspots.",
+        authGoogleSsoBtn: "Continue with Google (Gmail SSO)",
+        authGoogleDisabledNote: "Google OAuth is not enabled on this Supabase project yet. Use Gmail Sign In / Sign Up below, or enable Google OAuth in Supabase Dashboard.",
+        authOrEmailDivider: "OR USE GMAIL ACCOUNT",
+        authSignInTab: "Sign In",
+        authSignUpTab: "Create Account",
+        authEmailLabel: "Gmail / Email Address",
+        authPasswordLabel: "Password (min. 6 chars)",
+        authSignInBtn: "Sign In",
+        authSignUpBtn: "Register Account",
+        authOtpTitle: "Verify Email OTP Code",
+        authOtpDesc: "Enter the 6-digit verification code sent to your Gmail.",
+        authOtpCodeLabel: "6-Digit OTP Code",
+        authOtpVerifyBtn: "Verify OTP",
+        authGuestModeBtn: "Quick Offline Guest Mode (No Signal)",
+        authGuestModeHint: "Emergency bypass for blankspot meetups. Stored on device.",
+        authInvalidCredentials: "Invalid email or password.",
+        regTitle: "Rider Registration Form",
+        regSubtitle: "Synced to your Gmail account so 7-day refreshes or reinstalls restore your profile automatically.",
+        regEmailLabel: "Verified Email",
+        regNameLabel: "Rider Nickname",
+        regBikeLabel: "Motorcycle / Bike Model",
+        regBloodTypeLabel: "Blood Type (optional for SOS)",
+        regEmergencyContactLabel: "Emergency Family Contact (optional)",
+        regSaveAndEnterBtn: "Save & Enter KONVOX Lobby",
+        regCloudSyncedBadge: "Cloud Synced",
+        regGuestLocalBadge: "Offline Guest",
+        editRegistrationBtn: "Registration & SOS Info",
+        signOutBtn: "Sign Out",
+        tabIntercom: "INTERCOM",
+        tabMapRadar: "MAP & RADAR",
+        transportHybridLive: "OFFLINE MESH + ENCRYPTED 4G RELAY",
+        transportMeshOnly: "100% OFFLINE MESH",
+        mapViewModeTile: "LIVE MAP",
+        mapViewModeRadar: "COMPASS RADAR",
+        mapFollowBtn: "Follow",
+        mapFitAllBtn: "Fit All",
+        mapCacheAreaBtn: "Cache Area",
+        mapCachingProgress: { done, total in "Caching \(done)/\(total)" },
+        mapWaitingGpsFix: "Acquiring satellite GPS fix...",
+        mapNoSignalGridHint: "Tactical Radar Grid active offline without cached tiles",
+        hazardDropTitle: "GPS Road Hazard & Regroup Pins",
+        hazardPotholeLabel: "Pothole / Rough Road",
+        hazardGravelLabel: "Sand / Oil / Slippery",
+        hazardClosedLabel: "Road Closed",
+        regroupPointLabel: "Convoy Regroup Point",
+        setRegroupHereBtn: "Set Regroup Pin",
+        riderStatusSectionTitle: "1-Tap Rider Status",
+        statusFuelBtn: "Fuel Stop",
+        statusFuelSpoken: "stopping for fuel",
+        statusTrafficBtn: "Traffic Hold",
+        statusTrafficSpoken: "stuck in traffic or red light",
+        statusCheckBtn: "Bike Check",
+        statusCheckSpoken: "pulling over for a quick bike check",
+        statusRegroupBtn: "Heading to Pin",
+        statusRegroupSpoken: "riding ahead to the regroup point",
+        manualSosBtn: "MANUAL SOS",
+        sosCountdownTitle: "SEVERE IMPACT DETECTED!",
+        sosCountdownDesc: { sec in "Broadcasting emergency SOS & GPS coordinates to all riders in \(sec)s..." },
+        sosCancelSafeBtn: "I AM SAFE — CANCEL SOS",
+        sosSendNowBtn: "Send SOS Now",
+        sosActiveBannerTitle: { sender in "EMERGENCY SOS FROM \(sender.uppercased())" },
+        sosActiveBannerSub: { dist, speed, med in "\(dist) • Pre-impact \(speed) km/h\(med)" },
+        sosDismissBtn: "Acknowledge",
+        ttsHazardNearby: { sender, cat, meters in "Warning: \(cat) pinned by \(sender), \(meters) meters ahead" },
+        ttsCrashIncoming: { sender in "Emergency S O S alert from \(sender)! Check your convoy map immediately" },
+        ttsStatusUpdate: { sender, status in "Status from \(sender), \(status)" }
     )
 
     static func forLanguage(_ language: AppLanguage) -> AppStrings {

@@ -7,6 +7,7 @@ struct MeshPacket: Equatable {
     static let headerBytes = 14
     static let nodeIdLen = 8
     static let defaultMaxTtl = 5
+    static let sosMaxTtl = 8
 
     static let typeAudioOpus: UInt8 = 0x01
     static let typeHeartbeat: UInt8 = 0x02
@@ -14,6 +15,29 @@ struct MeshPacket: Equatable {
     static let typePong: UInt8 = 0x04
     static let typeQuickAlert: UInt8 = 0x05
     static let typeBridgeHello: UInt8 = 0x06
+
+    // v2.0 Hybrid Extensions
+    static let typeGpsTelemetry: UInt8 = 0x07
+    static let typeHazardWaypoint: UInt8 = 0x08
+    static let typeSosCrashAlert: UInt8 = 0x09
+    static let typeMusicSyncCtrl: UInt8 = 0x0A
+    static let typeGpxChunk: UInt8 = 0x0B
+    static let typeRiderStatus: UInt8 = 0x0C
+
+    static let noCoordE7: Int32 = Int32.min
+
+    static func priorityRank(_ type: UInt8) -> Int {
+        switch type {
+        case typeSosCrashAlert: return 0
+        case typeAudioOpus: return 1
+        case typeHazardWaypoint, typeQuickAlert: return 2
+        case typeRiderStatus: return 3
+        case typeMusicSyncCtrl: return 4
+        case typeGpsTelemetry: return 5
+        case typeHeartbeat, typePing, typePong, typeBridgeHello: return 6
+        default: return 7
+        }
+    }
 
     struct HeartbeatInfo: Equatable {
         let displayName: String
@@ -29,6 +53,14 @@ struct MeshPacket: Equatable {
         let requiresPin: Bool
         let convoyName: String
         let riderName: String
+    }
+
+    struct DecodedRiderStatus: Equatable {
+        let status: RiderStatusType
+        let senderName: String
+        let latitude: Double?
+        let longitude: Double?
+        let ttlMinutes: Int
     }
 
     let type: UInt8
@@ -125,8 +157,7 @@ struct MeshPacket: Equatable {
 
     static func encodePingPayload(sentTimestampMs: Int64, targetNodeId: String = "") -> Data {
         var out = Data(capacity: 16)
-        var beTimestamp = sentTimestampMs.bigEndian
-        withUnsafeBytes(of: &beTimestamp) { out.append(contentsOf: $0) }
+        appendBigEndian(sentTimestampMs, to: &out)
         let normTarget = targetNodeId.trimmingCharacters(in: .whitespaces).isEmpty
             ? "        "
             : normalizeNodeId(targetNodeId)
@@ -137,10 +168,7 @@ struct MeshPacket: Equatable {
     static func decodePingPayload(_ data: Data) -> (Int64, String)? {
         guard data.count >= 16 else { return nil }
         let bytes = [UInt8](data)
-        var ts: Int64 = 0
-        for i in 0..<8 {
-            ts = (ts << 8) | Int64(bytes[i])
-        }
+        let ts = readInt64BE(bytes, offset: 0)
         let target = (String(bytes: bytes[8..<16], encoding: .ascii) ?? "").trimmingCharacters(in: .whitespaces)
         return (ts, target)
     }
@@ -169,5 +197,231 @@ struct MeshPacket: Equatable {
             convoyName: parts[3].isEmpty ? "Touring" : parts[3],
             riderName: parts[4].isEmpty ? "Rider" : parts[4]
         )
+    }
+
+    static func encodeGpsPayload(fix: LocalGpsFix, statusFlags: UInt8 = 0) -> Data {
+        let latE7 = Int32(clamping: Int64((fix.latitude * 1e7).rounded()))
+        let lonE7 = Int32(clamping: Int64((fix.longitude * 1e7).rounded()))
+        let speedDeci = UInt16(min(65535, max(0, Int((fix.speedKmh * 10.0).rounded()))))
+        let rawH = fix.headingDeg.truncatingRemainder(dividingBy: 360.0)
+        let normH = rawH < 0 ? rawH + 360.0 : rawH
+        let headingDeci = UInt16(min(3599, max(0, Int((normH * 10.0).rounded()))))
+        let alt = Int16(clamping: fix.altitudeMeters)
+        let acc = UInt8(min(255, max(0, fix.accuracyMeters)))
+
+        var out = Data(capacity: 16)
+        appendBigEndian(latE7, to: &out)
+        appendBigEndian(lonE7, to: &out)
+        appendBigEndian(speedDeci, to: &out)
+        appendBigEndian(headingDeci, to: &out)
+        appendBigEndian(alt, to: &out)
+        out.append(acc)
+        out.append(statusFlags)
+        return out
+    }
+
+    static func decodeGpsPayload(_ data: Data, timestampMs: Int64 = OpusCodecEngine.currentTimeMs()) -> LocalGpsFix? {
+        guard data.count >= 16 else { return nil }
+        let b = [UInt8](data)
+        let lat = Double(readInt32BE(b, offset: 0)) / 1e7
+        let lon = Double(readInt32BE(b, offset: 4)) / 1e7
+        let speed = Double(readUInt16BE(b, offset: 8)) / 10.0
+        let heading = Double(readUInt16BE(b, offset: 10)) / 10.0
+        let alt = Int(readInt16BE(b, offset: 12))
+        let acc = Int(b[14])
+        return LocalGpsFix(
+            latitude: lat,
+            longitude: lon,
+            speedKmh: speed,
+            headingDeg: heading,
+            altitudeMeters: alt,
+            accuracyMeters: acc,
+            timestampMs: timestampMs
+        )
+    }
+
+    static func encodeWaypointPayload(_ wp: ConvoyWaypoint) -> Data {
+        let safeSenderRaw = String(wp.senderName.replacingOccurrences(of: "|", with: " ").trimmingCharacters(in: .whitespaces).prefix(16))
+        let safeSender = safeSenderRaw.isEmpty ? "Rider" : safeSenderRaw
+        let safeLabel = String(wp.label.replacingOccurrences(of: "|", with: " ").trimmingCharacters(in: .whitespaces).prefix(18))
+        let textData = Data("\(safeSender)|\(safeLabel)".utf8)
+
+        let latE7 = Int32(clamping: Int64((wp.latitude * 1e7).rounded()))
+        let lonE7 = Int32(clamping: Int64((wp.longitude * 1e7).rounded()))
+        let headingRaw: UInt16 = wp.headingDeg.map {
+            let r = $0.truncatingRemainder(dividingBy: 360.0)
+            let n = r < 0 ? r + 360.0 : r
+            return UInt16(min(3599, max(0, Int((n * 10.0).rounded()))))
+        } ?? 0xFFFF
+
+        var out = Data(capacity: 24 + textData.count)
+        appendBigEndian(Int32(clamping: wp.waypointId), to: &out)
+        out.append(wp.category.rawValue)
+        out.append(UInt8(min(255, max(1, wp.ttlMinutes))))
+        appendBigEndian(latE7, to: &out)
+        appendBigEndian(lonE7, to: &out)
+        appendBigEndian(headingRaw, to: &out)
+        appendBigEndian(wp.createdAtEpochSec, to: &out)
+        out.append(textData)
+        return out
+    }
+
+    static func decodeWaypointPayload(_ data: Data, originNodeId: String) -> ConvoyWaypoint? {
+        guard data.count >= 24 else { return nil }
+        let b = [UInt8](data)
+        let wpId = Int(readInt32BE(b, offset: 0))
+        guard let cat = WaypointCategory(rawValue: b[4]) else { return nil }
+        let ttl = max(1, Int(b[5]))
+        let lat = Double(readInt32BE(b, offset: 6)) / 1e7
+        let lon = Double(readInt32BE(b, offset: 10)) / 1e7
+        let hRaw = readUInt16BE(b, offset: 14)
+        let heading: Double? = (hRaw == 0xFFFF) ? nil : (Double(hRaw) / 10.0)
+        let created = readInt64BE(b, offset: 16)
+        let tail = String(data: data.subdata(in: 24..<data.count), encoding: .utf8) ?? "Rider|"
+        let parts = tail.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+        let sender = parts.first?.trimmingCharacters(in: .whitespaces).isEmpty == false
+            ? parts[0].trimmingCharacters(in: .whitespaces)
+            : "Rider"
+        let label = parts.count > 1 ? parts[1].trimmingCharacters(in: .whitespaces) : ""
+
+        return ConvoyWaypoint(
+            waypointId: wpId,
+            originNodeId: originNodeId,
+            senderName: sender,
+            category: cat,
+            latitude: lat,
+            longitude: lon,
+            headingDeg: heading,
+            ttlMinutes: ttl,
+            createdAtEpochSec: created,
+            label: label
+        )
+    }
+
+    static func encodeSosPayload(_ event: SosAlertEvent) -> Data {
+        let safeSenderRaw = String(event.senderName.replacingOccurrences(of: "|", with: " ").trimmingCharacters(in: .whitespaces).prefix(18))
+        let safeSender = safeSenderRaw.isEmpty ? "Rider" : safeSenderRaw
+        let safeMed = String(event.medicalTag.replacingOccurrences(of: "|", with: " ").trimmingCharacters(in: .whitespaces).prefix(24))
+        let text = safeMed.isEmpty ? safeSender : "\(safeSender)|\(safeMed)"
+        let textData = Data(text.utf8)
+
+        let latE7 = Int32(clamping: Int64((event.latitude * 1e7).rounded()))
+        let lonE7 = Int32(clamping: Int64((event.longitude * 1e7).rounded()))
+        let peakGDeci = UInt16(min(65535, max(0, Int((event.peakGForce * 10.0).rounded()))))
+        let preSpeed = UInt16(min(65535, max(0, event.preImpactSpeedKmh)))
+
+        var out = Data(capacity: 22 + textData.count)
+        out.append(event.state.rawValue)
+        appendBigEndian(latE7, to: &out)
+        appendBigEndian(lonE7, to: &out)
+        appendBigEndian(peakGDeci, to: &out)
+        appendBigEndian(preSpeed, to: &out)
+        out.append(UInt8(min(100, max(0, event.batteryPercent))))
+        appendBigEndian(event.timestampEpochSec, to: &out)
+        out.append(textData)
+        return out
+    }
+
+    static func decodeSosPayload(_ data: Data, originNodeId: String) -> SosAlertEvent? {
+        guard data.count >= 22 else { return nil }
+        let b = [UInt8](data)
+        guard let state = SosStateType(rawValue: b[0]) else { return nil }
+        let lat = Double(readInt32BE(b, offset: 1)) / 1e7
+        let lon = Double(readInt32BE(b, offset: 5)) / 1e7
+        let peakG = Double(readUInt16BE(b, offset: 9)) / 10.0
+        let preSpeed = Int(readUInt16BE(b, offset: 11))
+        let bat = Int(b[13])
+        let ts = readInt64BE(b, offset: 14)
+        let tail = String(data: data.subdata(in: 22..<data.count), encoding: .utf8) ?? "Rider"
+        let parts = tail.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+        let sender = parts.first?.trimmingCharacters(in: .whitespaces).isEmpty == false
+            ? parts[0].trimmingCharacters(in: .whitespaces)
+            : "Rider"
+        let med = parts.count > 1 ? parts[1].trimmingCharacters(in: .whitespaces) : ""
+
+        return SosAlertEvent(
+            originNodeId: originNodeId,
+            senderName: sender,
+            state: state,
+            latitude: lat,
+            longitude: lon,
+            peakGForce: peakG,
+            preImpactSpeedKmh: preSpeed,
+            batteryPercent: bat,
+            timestampEpochSec: ts,
+            medicalTag: med
+        )
+    }
+
+    static func encodeRiderStatusPayload(
+        status: RiderStatusType,
+        senderName: String,
+        latitude: Double?,
+        longitude: Double?,
+        ttlMinutes: Int = 15
+    ) -> Data {
+        let safeSenderRaw = String(senderName.replacingOccurrences(of: "|", with: " ").trimmingCharacters(in: .whitespaces).prefix(24))
+        let safeSender = safeSenderRaw.isEmpty ? "Rider" : safeSenderRaw
+        let senderData = Data(safeSender.utf8)
+        let latE7 = latitude.map { Int32(clamping: Int64(($0 * 1e7).rounded())) } ?? noCoordE7
+        let lonE7 = longitude.map { Int32(clamping: Int64(($0 * 1e7).rounded())) } ?? noCoordE7
+
+        var out = Data(capacity: 11 + senderData.count)
+        out.append(status.rawValue)
+        appendBigEndian(latE7, to: &out)
+        appendBigEndian(lonE7, to: &out)
+        appendBigEndian(UInt16(min(65535, max(1, ttlMinutes))), to: &out)
+        out.append(senderData)
+        return out
+    }
+
+    static func decodeRiderStatusPayload(_ data: Data) -> DecodedRiderStatus? {
+        guard data.count >= 11 else { return nil }
+        let b = [UInt8](data)
+        guard let status = RiderStatusType(rawValue: b[0]) else { return nil }
+        let latE7 = readInt32BE(b, offset: 1)
+        let lonE7 = readInt32BE(b, offset: 5)
+        let ttl = Int(readUInt16BE(b, offset: 9))
+        let rawSender = String(data: data.subdata(in: 11..<data.count), encoding: .utf8)?
+            .trimmingCharacters(in: .whitespaces) ?? ""
+        let sender = rawSender.isEmpty ? "Rider" : rawSender
+        let hasCoord = (latE7 != noCoordE7 && lonE7 != noCoordE7)
+        return DecodedRiderStatus(
+            status: status,
+            senderName: sender,
+            latitude: hasCoord ? Double(latE7) / 1e7 : nil,
+            longitude: hasCoord ? Double(lonE7) / 1e7 : nil,
+            ttlMinutes: ttl
+        )
+    }
+
+    // MARK: - Big-Endian Helpers
+    private static func appendBigEndian<T: FixedWidthInteger>(_ val: T, to data: inout Data) {
+        var be = val.bigEndian
+        withUnsafeBytes(of: &be) { data.append(contentsOf: $0) }
+    }
+
+    private static func readUInt16BE(_ b: [UInt8], offset: Int) -> UInt16 {
+        (UInt16(b[offset]) << 8) | UInt16(b[offset + 1])
+    }
+
+    private static func readInt16BE(_ b: [UInt8], offset: Int) -> Int16 {
+        Int16(bitPattern: readUInt16BE(b, offset: offset))
+    }
+
+    private static func readInt32BE(_ b: [UInt8], offset: Int) -> Int32 {
+        let u = (UInt32(b[offset]) << 24)
+            | (UInt32(b[offset + 1]) << 16)
+            | (UInt32(b[offset + 2]) << 8)
+            | UInt32(b[offset + 3])
+        return Int32(bitPattern: u)
+    }
+
+    private static func readInt64BE(_ b: [UInt8], offset: Int) -> Int64 {
+        var u: UInt64 = 0
+        for i in 0..<8 {
+            u = (u << 8) | UInt64(b[offset + i])
+        }
+        return Int64(bitPattern: u)
     }
 }

@@ -32,25 +32,14 @@ struct HomeLobbyView: View {
 
             ScrollView {
                 VStack(spacing: 14) {
-                    // 1. Stealth Metallic Top Bar
+                    // 1. Stealth Metallic Top Bar (Custom KONVOX X/Y Ambigram)
                     HStack(spacing: 12) {
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 13)
-                                .fill(palette.heroCtaGradient)
-                                .frame(width: 44, height: 44)
-                                .overlay(RoundedRectangle(cornerRadius: 13).stroke(palette.cardBorder, lineWidth: 1))
-                            Image(systemName: "point.3.connected.trianglepath.dotted")
-                                .font(.title3.bold())
-                                .foregroundColor(palette.heroOnAccent)
-                        }
+                        KonvoxBrandMark(size: 44, palette: palette)
 
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("RiderMesh")
-                                .font(.title2.bold())
-                                .foregroundColor(palette.textPrimary)
-                                .lineLimit(1)
+                            KonvoxWordmark(fontSize: 21, color: palette.textPrimary, spurColor: palette.accentSilver)
                             Text(s.appTagline)
-                                .font(.caption)
+                                .font(.caption2)
                                 .foregroundColor(palette.textSecondary)
                                 .lineLimit(2)
                         }
@@ -434,6 +423,17 @@ struct HomeLobbyView: View {
                             .font(.subheadline.bold())
                             .foregroundColor(palette.textPrimary)
                             .lineLimit(1)
+                        if viewModel.isSignedIn && !viewModel.verifiedEmail.isEmpty {
+                            Text("\(s.regCloudSyncedBadge) • \(viewModel.verifiedEmail)")
+                                .font(.caption2)
+                                .foregroundColor(palette.liveTactical)
+                                .lineLimit(1)
+                        } else {
+                            Text(s.regGuestLocalBadge)
+                                .font(.caption2)
+                                .foregroundColor(palette.amberTactical)
+                                .lineLimit(1)
+                        }
                     }
                     Spacer()
                     HStack(spacing: 4) {
@@ -450,6 +450,30 @@ struct HomeLobbyView: View {
                 .padding(12)
                 .background(palette.cardElevated)
                 .cornerRadius(15)
+            }
+
+            HStack(spacing: 8) {
+                Button { viewModel.openEditRegistration() } label: {
+                    HStack(spacing: 6) {
+                        KonvoxVectorIcon(kind: viewModel.isSignedIn ? .cloudSync : .shieldCheck, tint: palette.accentSilver, size: 14)
+                        Text(s.editRegistrationBtn).font(.caption2.bold()).foregroundColor(palette.textPrimary).lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background(palette.cardElevated)
+                    .cornerRadius(11)
+                    .overlay(RoundedRectangle(cornerRadius: 11).stroke(palette.cardBorder, lineWidth: 1))
+                }
+                Button { viewModel.signOutAccount() } label: {
+                    Text(s.signOutBtn)
+                        .font(.caption2.bold())
+                        .foregroundColor(palette.dangerTactical)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(palette.cardElevated)
+                        .cornerRadius(11)
+                        .overlay(RoundedRectangle(cornerRadius: 11).stroke(palette.cardBorder, lineWidth: 1))
+                }
             }
 
             HStack(spacing: 10) {

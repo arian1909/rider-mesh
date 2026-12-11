@@ -20,20 +20,22 @@ targets:
       - path: Sources
     resources:
       - path: Resources/Info.plist
+      - path: Resources/Assets.xcassets
     info:
       path: Resources/Info.plist
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: id.touring.ridermesh.ios
-        PRODUCT_NAME: RiderMesh
-        MARKETING_VERSION: "1.2.1"
-        CURRENT_PROJECT_VERSION: "4"
+        PRODUCT_NAME: KONVOX
+        PRODUCT_MODULE_NAME: RiderMesh
+        MARKETING_VERSION: "2.0.0"
+        CURRENT_PROJECT_VERSION: "5"
         SWIFT_VERSION: "5.9"
         GENERATE_INFOPLIST_FILE: NO
         INFOPLIST_FILE: Resources/Info.plist
         ENABLE_BITCODE: NO
         TARGETED_DEVICE_FAMILY: "1"
-        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     dependencies:
       - package: Opus
         product: Opus

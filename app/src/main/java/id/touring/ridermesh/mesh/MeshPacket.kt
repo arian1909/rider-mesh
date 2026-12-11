@@ -1,18 +1,27 @@
 package id.touring.ridermesh.mesh
 
+import id.touring.ridermesh.model.ConvoyWaypoint
+import id.touring.ridermesh.model.LocalGpsFix
+import id.touring.ridermesh.model.RiderStatusType
+import id.touring.ridermesh.model.SosAlertEvent
+import id.touring.ridermesh.model.SosStateType
+import id.touring.ridermesh.model.WaypointCategory
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 /**
- * Compact 14-byte binary header for real-time multi-hop motorcycle mesh packets.
+ * Compact 14-byte binary header for real-time cross-OS KONVOX hybrid packets.
  *
  * Byte layout:
  * - [0]      : Magic 0x52 ('R')
  * - [1]      : Protocol Version 0x01
- * - [2]      : Packet Type (AUDIO=1, HEARTBEAT=2, PING=3, PONG=4, QUICK_ALERT=5)
- * - [3..10]  : Origin Node ID (8 ASCII chars, e.g. "7a3c91f0")
+ * - [2]      : Packet Type (0x01..0x0C)
+ * - [3..10]  : Origin Node ID (8 ASCII hex chars)
  * - [11..12] : Sequence Number (uint16 big-endian, 0..65535)
  * - [13]     : [upper 4 bits = hopCount (1..15)] | [lower 4 bits = remainingTtl (0..15)]
- * - [14..N]  : Payload bytes
+ * - [14..N]  : Payload bytes (Big-Endian)
  */
 data class MeshPacket(
     val type: Byte,
@@ -27,7 +36,8 @@ data class MeshPacket(
         const val VERSION: Byte = 0x01
         const val HEADER_BYTES = 14
         const val NODE_ID_LEN = 8
-        const val DEFAULT_MAX_TTL = 5 // Covers up to 6 bikes stretched in single-file chain
+        const val DEFAULT_MAX_TTL = 5
+        const val SOS_MAX_TTL = 8
 
         const val TYPE_AUDIO_OPUS: Byte = 0x01
         const val TYPE_HEARTBEAT: Byte = 0x02
@@ -35,6 +45,27 @@ data class MeshPacket(
         const val TYPE_PONG: Byte = 0x04
         const val TYPE_QUICK_ALERT: Byte = 0x05
         const val TYPE_BRIDGE_HELLO: Byte = 0x06
+
+        // v2.0 Hybrid Extensions
+        const val TYPE_GPS_TELEMETRY: Byte = 0x07
+        const val TYPE_HAZARD_WAYPOINT: Byte = 0x08
+        const val TYPE_SOS_CRASH_ALERT: Byte = 0x09
+        const val TYPE_MUSIC_SYNC_CTRL: Byte = 0x0A
+        const val TYPE_GPX_CHUNK: Byte = 0x0B
+        const val TYPE_RIDER_STATUS: Byte = 0x0C
+
+        const val NO_COORD_E7: Int = Int.MIN_VALUE
+
+        fun priorityRank(type: Byte): Int = when (type) {
+            TYPE_SOS_CRASH_ALERT -> 0
+            TYPE_AUDIO_OPUS -> 1
+            TYPE_HAZARD_WAYPOINT, TYPE_QUICK_ALERT -> 2
+            TYPE_RIDER_STATUS -> 3
+            TYPE_MUSIC_SYNC_CTRL -> 4
+            TYPE_GPS_TELEMETRY -> 5
+            TYPE_HEARTBEAT, TYPE_PING, TYPE_PONG, TYPE_BRIDGE_HELLO -> 6
+            else -> 7
+        }
 
         fun normalizeNodeId(raw: String): String {
             val cleaned = raw.lowercase().filter { it in '0'..'9' || it in 'a'..'f' }
@@ -74,8 +105,8 @@ data class MeshPacket(
             val safeBike = bikeLabel.replace("|", " ").trim().take(18)
             val safeGear = audioGear.replace("|", " ").trim().take(14)
             val mutedFlag = if (isMuted) "1" else "0"
-            val text = "$safeName|$safeBike|${batteryPercent.coerceIn(0, 100)}|$mutedFlag|$safeGear"
-            return text.toByteArray(Charsets.UTF_8)
+            return "$safeName|$safeBike|${batteryPercent.coerceIn(0, 100)}|$mutedFlag|$safeGear"
+                .toByteArray(Charsets.UTF_8)
         }
 
         fun decodeHeartbeatPayload(bytes: ByteArray): HeartbeatInfo? {
@@ -96,7 +127,7 @@ data class MeshPacket(
 
         fun encodePingPayload(sentTimestampMs: Long, targetNodeId: String = ""): ByteArray {
             val normTarget = if (targetNodeId.isBlank()) "        " else normalizeNodeId(targetNodeId)
-            val buf = ByteBuffer.allocate(16)
+            val buf = ByteBuffer.allocate(16).order(ByteOrder.BIG_ENDIAN)
             buf.putLong(sentTimestampMs)
             buf.put(normTarget.toByteArray(Charsets.US_ASCII))
             return buf.array()
@@ -104,7 +135,7 @@ data class MeshPacket(
 
         fun decodePingPayload(bytes: ByteArray): Pair<Long, String>? {
             if (bytes.size < 16) return null
-            val buf = ByteBuffer.wrap(bytes)
+            val buf = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN)
             val ts = buf.long
             val target = String(bytes, 8, 8, Charsets.US_ASCII).trim()
             return ts to target
@@ -139,7 +170,198 @@ data class MeshPacket(
                 null
             }
         }
+
+        fun encodeGpsPayload(fix: LocalGpsFix, statusFlags: Int = 0): ByteArray {
+            val latE7 = (fix.latitude * 1e7).roundToLong().coerceIn(Int.MIN_VALUE.toLong() + 1L, Int.MAX_VALUE.toLong()).toInt()
+            val lonE7 = (fix.longitude * 1e7).roundToLong().coerceIn(Int.MIN_VALUE.toLong() + 1L, Int.MAX_VALUE.toLong()).toInt()
+            val speedDeci = (fix.speedKmh * 10f).roundToInt().coerceIn(0, 65535)
+            val headingNorm = ((fix.headingDeg % 360f) + 360f) % 360f
+            val headingDeci = (headingNorm * 10f).roundToInt().coerceIn(0, 3599)
+            val alt = fix.altitudeMeters.coerceIn(-32768, 32767).toShort()
+            val acc = fix.accuracyMeters.coerceIn(0, 255)
+
+            val buf = ByteBuffer.allocate(16).order(ByteOrder.BIG_ENDIAN)
+            buf.putInt(latE7)
+            buf.putInt(lonE7)
+            buf.putShort(speedDeci.toShort())
+            buf.putShort(headingDeci.toShort())
+            buf.putShort(alt)
+            buf.put((acc and 0xFF).toByte())
+            buf.put((statusFlags and 0xFF).toByte())
+            return buf.array()
+        }
+
+        fun decodeGpsPayload(bytes: ByteArray, timestampMs: Long = System.currentTimeMillis()): LocalGpsFix? {
+            if (bytes.size < 16) return null
+            val buf = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN)
+            val lat = buf.int / 1e7
+            val lon = buf.int / 1e7
+            val speedKmh = (buf.short.toInt() and 0xFFFF) / 10f
+            val headingDeg = (buf.short.toInt() and 0xFFFF) / 10f
+            val alt = buf.short.toInt()
+            val acc = buf.get().toInt() and 0xFF
+            buf.get() // reserved statusFlags
+            return LocalGpsFix(
+                latitude = lat,
+                longitude = lon,
+                speedKmh = speedKmh,
+                headingDeg = headingDeg,
+                altitudeMeters = alt,
+                accuracyMeters = acc,
+                timestampMs = timestampMs
+            )
+        }
+
+        fun encodeWaypointPayload(waypoint: ConvoyWaypoint): ByteArray {
+            val safeSender = waypoint.senderName.replace("|", " ").trim().take(16).ifBlank { "Rider" }
+            val safeLabel = waypoint.label.replace("|", " ").trim().take(18)
+            val textBytes = "$safeSender|$safeLabel".toByteArray(Charsets.UTF_8)
+            val latE7 = (waypoint.latitude * 1e7).roundToLong().coerceIn(Int.MIN_VALUE.toLong() + 1L, Int.MAX_VALUE.toLong()).toInt()
+            val lonE7 = (waypoint.longitude * 1e7).roundToLong().coerceIn(Int.MIN_VALUE.toLong() + 1L, Int.MAX_VALUE.toLong()).toInt()
+            val headingRaw = waypoint.headingDeg?.let {
+                val norm = ((it % 360f) + 360f) % 360f
+                (norm * 10f).roundToInt().coerceIn(0, 3599)
+            } ?: 0xFFFF
+
+            val buf = ByteBuffer.allocate(24 + textBytes.size).order(ByteOrder.BIG_ENDIAN)
+            buf.putInt(waypoint.waypointId)
+            buf.put(waypoint.category.code)
+            buf.put(waypoint.ttlMinutes.coerceIn(1, 255).toByte())
+            buf.putInt(latE7)
+            buf.putInt(lonE7)
+            buf.putShort(headingRaw.toShort())
+            buf.putLong(waypoint.createdAtEpochSec)
+            buf.put(textBytes)
+            return buf.array()
+        }
+
+        fun decodeWaypointPayload(bytes: ByteArray, originNodeId: String): ConvoyWaypoint? {
+            if (bytes.size < 24) return null
+            val buf = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN)
+            val id = buf.int
+            val cat = WaypointCategory.fromCode(buf.get()) ?: return null
+            val ttlMin = buf.get().toInt() and 0xFF
+            val lat = buf.int / 1e7
+            val lon = buf.int / 1e7
+            val headingRaw = buf.short.toInt() and 0xFFFF
+            val heading = if (headingRaw == 0xFFFF) null else (headingRaw / 10f)
+            val createdAt = buf.long
+            val tail = String(bytes, 24, bytes.size - 24, Charsets.UTF_8)
+            val parts = tail.split("|", limit = 2)
+            val sender = parts.getOrNull(0)?.trim()?.ifBlank { "Rider" } ?: "Rider"
+            val label = parts.getOrNull(1)?.trim() ?: ""
+
+            return ConvoyWaypoint(
+                waypointId = id,
+                originNodeId = originNodeId,
+                senderName = sender,
+                category = cat,
+                latitude = lat,
+                longitude = lon,
+                headingDeg = heading,
+                ttlMinutes = ttlMin.coerceAtLeast(1),
+                createdAtEpochSec = createdAt,
+                label = label
+            )
+        }
+
+        fun encodeSosPayload(event: SosAlertEvent): ByteArray {
+            val safeSender = event.senderName.replace("|", " ").trim().take(18).ifBlank { "Rider" }
+            val safeMed = event.medicalTag.replace("|", " ").trim().take(24)
+            val text = if (safeMed.isBlank()) safeSender else "$safeSender|$safeMed"
+            val textBytes = text.toByteArray(Charsets.UTF_8)
+            val latE7 = (event.latitude * 1e7).roundToLong().coerceIn(Int.MIN_VALUE.toLong() + 1L, Int.MAX_VALUE.toLong()).toInt()
+            val lonE7 = (event.longitude * 1e7).roundToLong().coerceIn(Int.MIN_VALUE.toLong() + 1L, Int.MAX_VALUE.toLong()).toInt()
+            val peakGDeci = (event.peakGForce * 10f).roundToInt().coerceIn(0, 65535)
+            val preSpeed = event.preImpactSpeedKmh.coerceIn(0, 65535)
+
+            val buf = ByteBuffer.allocate(22 + textBytes.size).order(ByteOrder.BIG_ENDIAN)
+            buf.put(event.state.code)
+            buf.putInt(latE7)
+            buf.putInt(lonE7)
+            buf.putShort(peakGDeci.toShort())
+            buf.putShort(preSpeed.toShort())
+            buf.put(event.batteryPercent.coerceIn(0, 100).toByte())
+            buf.putLong(event.timestampEpochSec)
+            buf.put(textBytes)
+            return buf.array()
+        }
+
+        fun decodeSosPayload(bytes: ByteArray, originNodeId: String): SosAlertEvent? {
+            if (bytes.size < 22) return null
+            val buf = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN)
+            val state = SosStateType.fromCode(buf.get()) ?: return null
+            val lat = buf.int / 1e7
+            val lon = buf.int / 1e7
+            val peakG = (buf.short.toInt() and 0xFFFF) / 10f
+            val preSpeed = buf.short.toInt() and 0xFFFF
+            val bat = buf.get().toInt() and 0xFF
+            val ts = buf.long
+            val tail = String(bytes, 22, bytes.size - 22, Charsets.UTF_8).split("|", limit = 2)
+            val sender = tail.getOrNull(0)?.trim()?.ifBlank { "Rider" } ?: "Rider"
+            val med = tail.getOrNull(1)?.trim() ?: ""
+
+            return SosAlertEvent(
+                originNodeId = originNodeId,
+                senderName = sender,
+                state = state,
+                latitude = lat,
+                longitude = lon,
+                peakGForce = peakG,
+                preImpactSpeedKmh = preSpeed,
+                batteryPercent = bat,
+                timestampEpochSec = ts,
+                medicalTag = med
+            )
+        }
+
+        fun encodeRiderStatusPayload(
+            status: RiderStatusType,
+            senderName: String,
+            latitude: Double?,
+            longitude: Double?,
+            ttlMinutes: Int = 15
+        ): ByteArray {
+            val safeSender = senderName.replace("|", " ").trim().take(24).ifBlank { "Rider" }
+            val senderBytes = safeSender.toByteArray(Charsets.UTF_8)
+            val latE7 = latitude?.let { (it * 1e7).roundToLong().coerceIn(Int.MIN_VALUE.toLong() + 1L, Int.MAX_VALUE.toLong()).toInt() } ?: NO_COORD_E7
+            val lonE7 = longitude?.let { (it * 1e7).roundToLong().coerceIn(Int.MIN_VALUE.toLong() + 1L, Int.MAX_VALUE.toLong()).toInt() } ?: NO_COORD_E7
+
+            val buf = ByteBuffer.allocate(11 + senderBytes.size).order(ByteOrder.BIG_ENDIAN)
+            buf.put(status.code)
+            buf.putInt(latE7)
+            buf.putInt(lonE7)
+            buf.putShort(ttlMinutes.coerceIn(1, 65535).toShort())
+            buf.put(senderBytes)
+            return buf.array()
+        }
+
+        fun decodeRiderStatusPayload(bytes: ByteArray): DecodedRiderStatus? {
+            if (bytes.size < 11) return null
+            val buf = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN)
+            val status = RiderStatusType.fromCode(buf.get()) ?: return null
+            val latE7 = buf.int
+            val lonE7 = buf.int
+            val ttl = buf.short.toInt() and 0xFFFF
+            val sender = String(bytes, 11, bytes.size - 11, Charsets.UTF_8).trim().ifBlank { "Rider" }
+            val hasCoord = (latE7 != NO_COORD_E7 && lonE7 != NO_COORD_E7)
+            return DecodedRiderStatus(
+                status = status,
+                senderName = sender,
+                latitude = if (hasCoord) latE7 / 1e7 else null,
+                longitude = if (hasCoord) lonE7 / 1e7 else null,
+                ttlMinutes = ttl
+            )
+        }
     }
+
+    data class DecodedRiderStatus(
+        val status: RiderStatusType,
+        val senderName: String,
+        val latitude: Double?,
+        val longitude: Double?,
+        val ttlMinutes: Int
+    )
 
     data class BridgeHelloInfo(
         val convoyId: String,

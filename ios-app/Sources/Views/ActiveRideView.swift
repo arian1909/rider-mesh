@@ -5,6 +5,7 @@ struct ActiveRideView: View {
     @ObservedObject var viewModel: RiderMeshViewModel
     let palette: RiderPalette
 
+    @State private var activeTab = 0 // 0 = Intercom, 1 = Map & Radar
     @State private var showQrSheet = false
     @State private var showStopConfirm = false
     @State private var showOptions = false
@@ -27,16 +28,26 @@ struct ActiveRideView: View {
             .ignoresSafeArea()
 
             ScrollView {
-                VStack(spacing: 14) {
+                VStack(spacing: 12) {
                     headerCard
+                    tabSwitcherBar
+
+                    if activeTab == 1 {
+                        quickMuteCompactBar
+                    }
+
+                    if let sos = viewModel.activeSosAlert {
+                        sosBannerView(sos)
+                    }
 
                     if let alert = viewModel.latestQuickAlert {
                         Button {
                             viewModel.dismissAlertBanner()
                         } label: {
-                            HStack {
+                            HStack(spacing: 10) {
+                                KonvoxVectorIcon(kind: alert.alertType.iconKind, tint: palette.amberTactical, size: 22)
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text("\(alert.alertType.emoji) \(alert.senderName.uppercased())")
+                                    Text(alert.senderName.uppercased())
                                         .font(.caption.bold())
                                         .foregroundColor(palette.amberTactical)
                                     Text("\(alert.senderName) \(alert.alertType.spokenAnnouncement(s))!")
@@ -44,13 +55,14 @@ struct ActiveRideView: View {
                                         .foregroundColor(palette.textPrimary)
                                 }
                                 Spacer()
-                                Text("\(s.closeBtn) ✕")
-                                    .font(.caption.bold())
-                                    .foregroundColor(palette.textPrimary)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 6)
-                                    .background(palette.cardSurface)
-                                    .cornerRadius(9)
+                                HStack(spacing: 4) {
+                                    KonvoxVectorIcon(kind: .closeX, tint: palette.textPrimary, size: 11)
+                                    Text(s.closeBtn).font(.caption.bold()).foregroundColor(palette.textPrimary)
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(palette.cardSurface)
+                                .cornerRadius(9)
                             }
                             .padding(15)
                             .background(palette.bronzeSoftBg)
@@ -59,9 +71,33 @@ struct ActiveRideView: View {
                         }
                     }
 
-                    openMicCockpitCard
-                    rosterCard
-                    quickAlertsCard
+                    if let statusBanner = viewModel.latestStatusBanner {
+                        Button {
+                            viewModel.dismissStatusBanner()
+                        } label: {
+                            HStack(spacing: 10) {
+                                KonvoxVectorIcon(kind: statusBanner.status.iconKind, tint: palette.accentSilver, size: 19)
+                                Text("\(statusBanner.senderName) \(statusBanner.status.spokenText(s))")
+                                    .font(.caption.bold())
+                                    .foregroundColor(palette.textPrimary)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                KonvoxVectorIcon(kind: .closeX, tint: palette.textSecondary, size: 12)
+                            }
+                            .padding(13)
+                            .background(palette.slateSoftBg)
+                            .cornerRadius(16)
+                            .overlay(RoundedRectangle(cornerRadius: 16).stroke(palette.accentSilver, lineWidth: 1))
+                        }
+                    }
+
+                    if activeTab == 0 {
+                        openMicCockpitCard
+                        rosterCard
+                        quickAlertsCard
+                    } else {
+                        ConvoyRadarMapView(viewModel: viewModel, palette: palette)
+                    }
+
                     optionsCard
 
                     if !viewModel.recentEvents.isEmpty {
@@ -98,6 +134,49 @@ struct ActiveRideView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
             }
+
+            // Full-Screen 15s Auto Crash Countdown Overlay
+            if viewModel.crashCountdown.isCountingDown {
+                ZStack {
+                    Color(hex: 0x1C0B0D).opacity(0.95).ignoresSafeArea()
+                    VStack(spacing: 18) {
+                        KonvoxVectorIcon(kind: .sosShield, tint: Color(hex: 0xFCA5A5), size: 64)
+                        Text(s.sosCountdownTitle)
+                            .font(.title2.bold())
+                            .foregroundColor(.white)
+                            .multilineTextAlignment(.center)
+                        Text("\(viewModel.crashCountdown.remainingSeconds)")
+                            .font(.system(size: 68, weight: .black))
+                            .foregroundColor(Color(hex: 0xFCA5A5))
+                        Text(s.sosCountdownDesc(viewModel.crashCountdown.remainingSeconds))
+                            .font(.subheadline)
+                            .foregroundColor(Color(hex: 0xE5E7EB))
+                            .multilineTextAlignment(.center)
+                        Button {
+                            viewModel.cancelCrashCountdown()
+                        } label: {
+                            Text(s.sosCancelSafeBtn)
+                                .font(.headline.bold())
+                                .foregroundColor(.white)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 62)
+                                .background(palette.liveTactical)
+                                .cornerRadius(18)
+                        }
+                        Button {
+                            viewModel.triggerManualSos()
+                        } label: {
+                            Text(s.sosSendNowBtn)
+                                .font(.subheadline.bold())
+                                .foregroundColor(Color(hex: 0xFCA5A5))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color(hex: 0xFCA5A5), lineWidth: 1.5))
+                        }
+                    }
+                    .padding(24)
+                }
+            }
         }
         .sheet(isPresented: $showQrSheet) { qrInviteSheet }
         .alert(s.endConfirmTitle, isPresented: $showStopConfirm) {
@@ -111,15 +190,10 @@ struct ActiveRideView: View {
     private var headerCard: some View {
         VStack(spacing: 10) {
             HStack(spacing: 10) {
-                Image(systemName: "point.3.connected.trianglepath.dotted")
-                    .font(.title3.bold())
-                    .foregroundColor(.white)
-                    .frame(width: 42, height: 42)
-                    .background(palette.silverPillGradient)
-                    .cornerRadius(12)
+                KonvoxBrandMark(size: 42, palette: palette)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(viewModel.activeConvoy?.convoyName ?? "RiderMesh")
+                    Text(viewModel.activeConvoy?.convoyName ?? "KONVOX")
                         .font(.headline.bold())
                         .foregroundColor(palette.textPrimary)
                         .lineLimit(1)
@@ -171,15 +245,17 @@ struct ActiveRideView: View {
                 .background(palette.tacticalGreenBg)
                 .cornerRadius(9)
 
-                HStack(spacing: 4) {
-                    Image(systemName: "sparkles").font(.caption2)
-                    Text(s.autoNoiseBadge).font(.caption2.bold()).lineLimit(1)
+                HStack(spacing: 5) {
+                    KonvoxVectorIcon(kind: .meshNodes, tint: viewModel.isRelayConnected ? palette.accentSilver : palette.liveTactical, size: 13)
+                    Text(viewModel.isRelayConnected ? s.transportHybridLive : s.transportMeshOnly)
+                        .font(.system(size: 10.5, weight: .bold))
+                        .lineLimit(1)
                 }
-                .foregroundColor(palette.textSecondary)
+                .foregroundColor(palette.textPrimary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 9)
                 .padding(.vertical, 5)
-                .background(palette.slateSoftBg)
+                .background(viewModel.isRelayConnected ? palette.silverSoftBg : palette.slateSoftBg)
                 .cornerRadius(9)
             }
         }
@@ -187,6 +263,95 @@ struct ActiveRideView: View {
         .background(palette.cardSurface)
         .cornerRadius(20)
         .overlay(RoundedRectangle(cornerRadius: 20).stroke(palette.cardBorder, lineWidth: 1))
+    }
+
+    private var tabSwitcherBar: some View {
+        HStack(spacing: 4) {
+            tabChip(kind: .headsetGear, title: s.tabIntercom, selected: activeTab == 0) { activeTab = 0 }
+            tabChip(kind: .tacticalMap, title: s.tabMapRadar, selected: activeTab == 1) { activeTab = 1 }
+        }
+        .padding(4)
+        .background(palette.cardSurface)
+        .cornerRadius(15)
+        .overlay(RoundedRectangle(cornerRadius: 15).stroke(palette.cardBorder, lineWidth: 1))
+    }
+
+    private func tabChip(kind: KonvoxIconKind, title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                KonvoxVectorIcon(kind: kind, tint: selected ? palette.heroOnAccent : palette.textSecondary, size: 15)
+                Text(title)
+                    .font(.caption.bold())
+                    .foregroundColor(selected ? palette.heroOnAccent : palette.textSecondary)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .background(selected ? palette.accentPrimary : Color.clear)
+            .cornerRadius(11)
+        }
+    }
+
+    private var quickMuteCompactBar: some View {
+        Button { viewModel.toggleMute() } label: {
+            HStack(spacing: 8) {
+                Image(systemName: viewModel.isMicMuted ? "mic.slash.fill" : "mic.fill")
+                    .foregroundColor(viewModel.isMicMuted ? palette.dangerTactical : palette.liveTactical)
+                Text(viewModel.isMicMuted ? s.micMutedTitle : (viewModel.isTransmittingVoice ? s.micSpeakingTitle : s.micOpenTitle))
+                    .font(.caption.bold())
+                    .foregroundColor(palette.textPrimary)
+                Spacer()
+                Text(viewModel.isMicMuted ? "UNMUTE" : "MUTE")
+                    .font(.caption2.bold())
+                    .foregroundColor(viewModel.isMicMuted ? palette.dangerTactical : palette.liveTactical)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(viewModel.isMicMuted ? palette.dangerSoftBg : palette.tacticalGreenBg)
+            .cornerRadius(15)
+            .overlay(RoundedRectangle(cornerRadius: 15).stroke(viewModel.isMicMuted ? palette.dangerTactical : palette.liveTactical, lineWidth: 1.2))
+        }
+    }
+
+    private func sosBannerView(_ sos: SosAlertEvent) -> some View {
+        let distStr: String = {
+            guard let fix = viewModel.localGpsFix else { return "-" }
+            return GeoMath.formatDistance(GeoMath.haversineMeters(lat1: fix.latitude, lon1: fix.longitude, lat2: sos.latitude, lon2: sos.longitude))
+        }()
+        let medSuffix = sos.medicalTag.isEmpty ? "" : " • \(sos.medicalTag)"
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                KonvoxVectorIcon(kind: .sosShield, tint: palette.dangerTactical, size: 22)
+                Text(s.sosActiveBannerTitle(sos.senderName))
+                    .font(.caption.bold())
+                    .foregroundColor(palette.dangerTactical)
+            }
+            Text(s.sosActiveBannerSub(distStr, sos.preImpactSpeedKmh, medSuffix))
+                .font(.subheadline.bold())
+                .foregroundColor(palette.textPrimary)
+            HStack(spacing: 8) {
+                Button { activeTab = 1 } label: {
+                    Text(s.tabMapRadar)
+                        .font(.caption.bold())
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .background(palette.dangerTactical)
+                        .cornerRadius(10)
+                }
+                Button { viewModel.dismissSosBanner() } label: {
+                    Text(s.sosDismissBtn)
+                        .font(.caption.bold())
+                        .foregroundColor(palette.textPrimary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.dangerTactical, lineWidth: 1))
+                }
+            }
+        }
+        .padding(14)
+        .background(palette.dangerSoftBg)
+        .cornerRadius(18)
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(palette.dangerTactical, lineWidth: 2))
     }
 
     private var openMicCockpitCard: some View {
@@ -273,7 +438,8 @@ struct ActiveRideView: View {
                     Text("\(label) • \(s.youSuffix)")
                         .font(.subheadline.bold())
                         .foregroundColor(palette.textPrimary)
-                    Text(viewModel.isMicMuted ? s.micMutedTitle : "🎧 \(viewModel.audioGear.shortBadge)")
+                    let spd = viewModel.localGpsFix.map { " • \(Int($0.speedKmh.rounded())) km/h" } ?? ""
+                    Text(viewModel.isMicMuted ? s.micMutedTitle : "\(viewModel.audioGear.shortBadge)\(spd)")
                         .font(.caption2.bold())
                         .foregroundColor(viewModel.isMicMuted ? palette.dangerTactical : palette.liveTactical)
                 }
@@ -284,7 +450,7 @@ struct ActiveRideView: View {
             .cornerRadius(14)
 
             if viewModel.peers.isEmpty {
-                Text(s.waitingFriendsEmpty(viewModel.activeConvoy?.convoyName ?? "RiderMesh"))
+                Text(s.waitingFriendsEmpty(viewModel.activeConvoy?.convoyName ?? "KONVOX"))
                     .font(.caption)
                     .foregroundColor(palette.textSecondary)
                     .multilineTextAlignment(.center)
@@ -307,7 +473,13 @@ struct ActiveRideView: View {
     private func peerRow(_ peer: RiderPeer) -> some View {
         let isWaiting = peer.connectionState == .outOfRangeWaiting
         let isRelay = peer.connectionState == .relayedMultiHop
+        let isInternetOnly = peer.connectionState == .internetRelayOnly
         let gradIdx = (abs(peer.nodeId.hashValue) % (RiderPalette.avatarGradients.count - 1)) + 1
+
+        let distTag: String = {
+            guard let fix = viewModel.localGpsFix, let lat = peer.latitude, let lon = peer.longitude else { return "" }
+            return " • \(GeoMath.formatDistance(GeoMath.haversineMeters(lat1: fix.latitude, lon1: fix.longitude, lat2: lat, lon2: lon)))"
+        }()
 
         return HStack(spacing: 12) {
             Text(String(peer.displayName.prefix(1)).uppercased())
@@ -324,22 +496,26 @@ struct ActiveRideView: View {
                 .clipShape(Circle())
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(peer.bikeLabel.isEmpty ? peer.displayName : "\(peer.displayName) • \(peer.bikeLabel)")
+                let nameTitle = peer.bikeLabel.isEmpty ? peer.displayName : "\(peer.displayName) • \(peer.bikeLabel)"
+                Text("\(nameTitle)\(distTag)")
                     .font(.subheadline.bold())
                     .foregroundColor(palette.textPrimary)
-                let rttTag = (peer.rttMs > 0 && !isWaiting) ? " • \(peer.rttMs)ms" : ""
+                let rttTag = (peer.rttMs > 0 && !isWaiting && !isInternetOnly) ? " • \(peer.rttMs)ms" : ""
                 let desc: String = {
                     switch peer.connectionState {
-                    case .direct1Hop: return "● \(s.direct1Hop(rttTag, peer.audioGear))"
+                    case .direct1Hop: return s.direct1Hop(rttTag, peer.audioGear)
                     case .relayedMultiHop:
                         let via = peer.viaPeerName.map { " via \($0)" } ?? ""
-                        return "◆ \(s.relayMultiHop(peer.hopCount, via, rttTag))"
-                    case .outOfRangeWaiting: return "⏳ \(s.outOfRangeWaiting)"
+                        return s.relayMultiHop(peer.hopCount, via, rttTag)
+                    case .internetRelayOnly:
+                        return "\(s.internetRelayOnly) • \(Int(peer.speedKmh.rounded())) km/h"
+                    case .outOfRangeWaiting:
+                        return peer.isLastSeenPinFrozen ? "\(s.outOfRangeWaiting) (\(s.lastSeenPinFrozen))" : s.outOfRangeWaiting
                     }
                 }()
                 Text(desc)
                     .font(.caption2.bold())
-                    .foregroundColor(isWaiting ? palette.amberTactical : (isRelay ? palette.accentSilver : palette.liveTactical))
+                    .foregroundColor(isWaiting ? palette.amberTactical : ((isRelay || isInternetOnly) ? palette.accentSilver : palette.liveTactical))
                     .lineLimit(1)
             }
             Spacer()
@@ -382,8 +558,8 @@ struct ActiveRideView: View {
         Button {
             viewModel.sendQuickAlert(type)
         } label: {
-            HStack(spacing: 6) {
-                Text(type.emoji)
+            HStack(spacing: 7) {
+                KonvoxVectorIcon(kind: type.iconKind, tint: accent, size: 16)
                 Text(type.buttonLabel(s))
                     .font(.caption.bold())
                     .foregroundColor(accent)
@@ -423,6 +599,12 @@ struct ActiveRideView: View {
                             Text(s.twsButtonToggleSub).font(.caption2).foregroundColor(palette.textSecondary)
                         }
                     }
+                    Toggle(isOn: Binding(get: { viewModel.crashDetectionEnabled }, set: { viewModel.toggleCrashDetection($0) })) {
+                        VStack(alignment: .leading) {
+                            Text(s.crashDetectionToggleTitle).font(.caption.bold()).foregroundColor(palette.textPrimary)
+                            Text(s.crashDetectionToggleSub).font(.caption2).foregroundColor(palette.textSecondary)
+                        }
+                    }
                 }
                 .padding(.top, 12)
             }
@@ -436,7 +618,7 @@ struct ActiveRideView: View {
     private var qrInviteSheet: some View {
         NavigationView {
             VStack(spacing: 16) {
-                Text(s.inviteQrDesc(viewModel.activeConvoy?.convoyName ?? "RiderMesh"))
+                Text(s.inviteQrDesc(viewModel.activeConvoy?.convoyName ?? "KONVOX"))
                     .font(.subheadline)
                     .foregroundColor(palette.textSecondary)
                     .multilineTextAlignment(.center)

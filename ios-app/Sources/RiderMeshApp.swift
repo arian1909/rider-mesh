@@ -31,6 +31,8 @@ struct RiderMeshApp: App {
             Group {
                 if viewModel.isRideActive {
                     ActiveRideView(viewModel: viewModel, palette: activePalette)
+                } else if !viewModel.isGuestMode && (!viewModel.isSignedIn || !viewModel.hasCompletedRegistration) {
+                    AuthAndRegistrationView(viewModel: viewModel, palette: activePalette)
                 } else {
                     HomeLobbyView(
                         viewModel: viewModel,
@@ -40,6 +42,9 @@ struct RiderMeshApp: App {
                 }
             }
             .preferredColorScheme(preferredScheme)
+            .onOpenURL { url in
+                viewModel.handleAuthCallbackURL(url)
+            }
             .sheet(isPresented: $showGuideSheet) {
                 TouringGuideSheet(
                     strings: viewModel.strings,

@@ -1,15 +1,29 @@
+import AuthenticationServices
 import AVFoundation
 import Combine
 import Foundation
 import UIKit
 
-final class RiderMeshViewModel: ObservableObject {
+final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationPresentationContextProviding {
     @Published var language: AppLanguage
     @Published var themeMode: AppThemeMode
     @Published var riderName: String
     @Published var bikeLabel: String
+    @Published var bloodType: String
+    @Published var emergencyContact: String
     @Published var lastConvoy: ConvoyConfig?
 
+    // Auth & Cloud Registration
+    @Published var isSignedIn: Bool = false
+    @Published var hasCompletedRegistration: Bool = false
+    @Published var isGuestMode: Bool = false
+    @Published var verifiedEmail: String = ""
+    @Published var isAuthBusy: Bool = false
+    @Published var awaitingOtpEmail: String? = nil
+    @Published var googleProviderEnabled: Bool? = nil
+    @Published var authErrorMessage: String? = nil
+
+    // Permissions & Audio
     @Published var isMicPermissionGranted: Bool = false
     @Published var isRideActive: Bool = false
     @Published var activeConvoy: ConvoyConfig?
@@ -24,11 +38,24 @@ final class RiderMeshViewModel: ObservableObject {
         isWired: false,
         isHeadsetConnected: false
     )
+
+    // Convoy, Radar, Safety & Relay
     @Published var peers: [RiderPeer] = []
     @Published var discoveredConvoys: [DiscoveredConvoy] = []
     @Published var voiceAlertsEnabled: Bool
     @Published var twsButtonMuteEnabled: Bool
+    @Published var crashDetectionEnabled: Bool
     @Published var latestQuickAlert: IncomingQuickAlert?
+    @Published var isRelayConnected: Bool = false
+    @Published var localGpsFix: LocalGpsFix? = nil
+    @Published var waypoints: [ConvoyWaypoint] = []
+    @Published var activeSosAlert: SosAlertEvent? = nil
+    @Published var latestStatusBanner: RiderStatusBanner? = nil
+    @Published var crashCountdown = CrashCountdownUiState()
+    @Published var tileCacheRevision: Int = 0
+    @Published var isCachingArea: Bool = false
+    @Published var cacheDone: Int = 0
+    @Published var cacheTotal: Int = 0
     @Published var recentEvents: [String] = []
 
     let localNodeId: String
@@ -37,7 +64,14 @@ final class RiderMeshViewModel: ObservableObject {
     private var meshRouter: MeshRouter!
     private var multipeerTransport: MultipeerMeshTransport!
     private var bleBridge: BleL2capBridge!
+    private var mqttRelay: EncryptedMqttRelayTransport!
+    private var locationEngine: ConvoyLocationEngine!
+    private var hazardEngine: HazardProximityEngine!
+    private var crashMonitor: CrashDetectionMonitor!
+    private let tileCache = MapTileCacheManager()
 
+    private var webAuthSession: ASWebAuthenticationSession?
+    private var pendingPkceVerifier: String?
     private var heartbeatTimer: Timer?
     private var sweepTickCount = 0
     private var cancellables = Set<AnyCancellable>()
@@ -46,7 +80,18 @@ final class RiderMeshViewModel: ObservableObject {
         AppStrings.forLanguage(language)
     }
 
-    init() {
+    var medicalSosTag: String {
+        var parts: [String] = []
+        if !bloodType.trimmingCharacters(in: .whitespaces).isEmpty && bloodType != "-" {
+            parts.append("Gol.\(bloodType)")
+        }
+        if !emergencyContact.trimmingCharacters(in: .whitespaces).isEmpty {
+            parts.append(emergencyContact)
+        }
+        return String(parts.joined(separator: " ").prefix(24))
+    }
+
+    override init() {
         let savedNode = UserDefaults.standard.string(forKey: "rm_node_id")
         if let savedNode, savedNode.count == 8 {
             self.localNodeId = savedNode
@@ -63,16 +108,40 @@ final class RiderMeshViewModel: ObservableObject {
             ?? .system
         self.riderName = UserDefaults.standard.string(forKey: "rm_name") ?? UIDevice.current.name
         self.bikeLabel = UserDefaults.standard.string(forKey: "rm_bike") ?? ""
+        self.bloodType = UserDefaults.standard.string(forKey: "rm_blood") ?? "-"
+        self.emergencyContact = UserDefaults.standard.string(forKey: "rm_emergency") ?? ""
         self.voiceAlertsEnabled = UserDefaults.standard.object(forKey: "rm_voice_alerts") as? Bool ?? true
         self.twsButtonMuteEnabled = UserDefaults.standard.object(forKey: "rm_tws_mute") as? Bool ?? true
+        self.crashDetectionEnabled = UserDefaults.standard.object(forKey: "rm_crash_det") as? Bool ?? true
+        self.hasCompletedRegistration = UserDefaults.standard.bool(forKey: "rm_has_reg")
+        self.isGuestMode = UserDefaults.standard.bool(forKey: "rm_guest_mode")
+
+        if let sessData = UserDefaults.standard.data(forKey: "rm_auth_session"),
+           let sess = try? JSONDecoder().decode(AuthSession.self, from: sessData) {
+            self.isSignedIn = true
+            self.verifiedEmail = sess.email
+        }
 
         if let data = UserDefaults.standard.data(forKey: "rm_last_convoy"),
            let decoded = try? JSONDecoder().decode(ConvoyConfig.self, from: data) {
             self.lastConvoy = decoded
         }
 
+        super.init()
         setupEngines()
         refreshPermissionsAndScan()
+
+        Task {
+            let googleOk = await SupabaseAuthClient.isGoogleProviderEnabled()
+            await MainActor.run { self.googleProviderEnabled = googleOk }
+        }
+    }
+
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        let windows = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }
+        return windows.first(where: { $0.isKeyWindow }) ?? ASPresentationAnchor()
     }
 
     private func setupEngines() {
@@ -83,6 +152,12 @@ final class RiderMeshViewModel: ObservableObject {
         audioController.setTwsButtonMuteEnabled(twsButtonMuteEnabled)
         audioController.setOnTwsMuteToggle { [weak self] in
             self?.toggleMute()
+        }
+
+        hazardEngine = HazardProximityEngine(localNodeId: localNodeId)
+
+        mqttRelay = EncryptedMqttRelayTransport(localNodeId: localNodeId) { [weak self] rawBytes in
+            self?.meshRouter.onPacketReceived(fromEndpointId: MeshRouter.internetRelayEndpointId, rawBytes: rawBytes)
         }
 
         meshRouter = MeshRouter(
@@ -112,35 +187,119 @@ final class RiderMeshViewModel: ObservableObject {
                         alertType: alertType,
                         timestampMs: OpusCodecEngine.currentTimeMs()
                     )
-                    self.appendEventLog("\(alertType.emoji) \(senderName) \(spoken)")
+                    self.appendEventLog("[ALERT] \(senderName) \(spoken)")
                 }
                 self.audioController.announceRiderCue(s.ttsQuickAlertFrom(senderName, spoken), risingTone: true)
             },
             onPeerJoined: { [weak self] peer in
                 guard let self else { return }
                 let s = self.strings
-                DispatchQueue.main.async {
-                    self.appendEventLog("🟢 \(s.ttsJoined(peer.displayName))")
-                }
+                DispatchQueue.main.async { self.appendEventLog("[JOIN] \(s.ttsJoined(peer.displayName))") }
                 self.audioController.announceRiderCue(s.ttsJoined(peer.displayName), risingTone: true)
             },
             onPeerOutOfRange: { [weak self] peer in
                 guard let self else { return }
                 let s = self.strings
-                DispatchQueue.main.async {
-                    self.appendEventLog("⏳ \(s.ttsOutOfRange(peer.displayName))")
-                }
+                DispatchQueue.main.async { self.appendEventLog("[WAIT] \(s.ttsOutOfRange(peer.displayName))") }
                 self.audioController.announceRiderCue(s.ttsOutOfRange(peer.displayName), risingTone: false)
             },
             onPeerRejoined: { [weak self] peer in
                 guard let self else { return }
                 let s = self.strings
-                DispatchQueue.main.async {
-                    self.appendEventLog("🟢 \(s.ttsRejoined(peer.displayName))")
-                }
+                DispatchQueue.main.async { self.appendEventLog("[SYNC] \(s.ttsRejoined(peer.displayName))") }
                 self.audioController.announceRiderCue(s.ttsRejoined(peer.displayName), risingTone: true)
+            },
+            sendToInternetRelay: { [weak self] data in
+                self?.mqttRelay.sendPacketBytes(data)
+            },
+            onWaypointReceived: { [weak self] wp in
+                guard let self else { return }
+                let active = self.hazardEngine.addOrUpdateWaypoint(wp)
+                let s = self.strings
+                DispatchQueue.main.async {
+                    self.waypoints = active
+                    self.appendEventLog("[PIN] \(wp.senderName): \(wp.category.label(s))")
+                }
+            },
+            onSosAlertReceived: { [weak self] sos in
+                guard let self else { return }
+                let s = self.strings
+                DispatchQueue.main.async {
+                    if sos.state == .cancelledOk {
+                        if self.activeSosAlert?.originNodeId == sos.originNodeId {
+                            self.activeSosAlert = nil
+                        }
+                        self.appendEventLog("[OK] \(sos.senderName): SOS OK")
+                    } else {
+                        self.activeSosAlert = sos
+                        self.appendEventLog("[SOS] \(sos.senderName) (\(sos.preImpactSpeedKmh) km/h)")
+                    }
+                }
+                if sos.state != .cancelledOk {
+                    self.audioController.announceRiderCue(s.ttsCrashIncoming(sos.senderName), risingTone: true)
+                }
+            },
+            onRiderStatusReceived: { [weak self] banner in
+                guard let self else { return }
+                let s = self.strings
+                let spoken = banner.status.spokenText(s)
+                DispatchQueue.main.async {
+                    self.latestStatusBanner = banner
+                    self.appendEventLog("[STATUS] \(banner.senderName) \(spoken)")
+                }
+                self.audioController.announceRiderCue(s.ttsStatusUpdate(banner.senderName, spoken), risingTone: true)
             }
         )
+
+        locationEngine = ConvoyLocationEngine(
+            onFixUpdated: { [weak self] fix in
+                guard let self else { return }
+                self.crashMonitor.onGpsSpeedUpdated(fix.speedKmh)
+                let s = self.strings
+                self.hazardEngine.evaluateFix(fix) { wp, dist in
+                    let cue = s.ttsHazardNearby(wp.senderName, wp.category.label(s), Int(dist.rounded()))
+                    DispatchQueue.main.async { self.appendEventLog("[WARN] \(cue)") }
+                    self.audioController.announceRiderCue(cue, risingTone: false)
+                }
+            },
+            onBroadcastDue: { [weak self] fix in
+                self?.meshRouter.originateGpsFix(fix)
+            }
+        )
+
+        crashMonitor = CrashDetectionMonitor(
+            onSosTriggered: { [weak self] stateType, peakG, preSpeed in
+                guard let self else { return }
+                let fix = self.localGpsFix
+                let bat = Int(max(1, UIDevice.current.batteryLevel * 100))
+                let ev = SosAlertEvent(
+                    originNodeId: self.localNodeId,
+                    senderName: self.riderName,
+                    state: stateType,
+                    latitude: fix?.latitude ?? 0,
+                    longitude: fix?.longitude ?? 0,
+                    peakGForce: peakG,
+                    preImpactSpeedKmh: preSpeed,
+                    batteryPercent: UIDevice.current.batteryLevel < 0 ? 100 : bat,
+                    timestampEpochSec: Int64(Date().timeIntervalSince1970),
+                    medicalTag: self.medicalSosTag
+                )
+                DispatchQueue.global().async {
+                    for _ in 0..<3 {
+                        self.meshRouter.originateSosAlert(ev)
+                        Thread.sleep(forTimeInterval: 0.25)
+                    }
+                }
+                DispatchQueue.main.async {
+                    self.appendEventLog("[SOS] \(self.riderName)")
+                }
+            },
+            onCountdownStarted: { [weak self] in
+                guard let self else { return }
+                self.audioController.announceRiderCue(self.strings.sosCountdownTitle, risingTone: false)
+            }
+        )
+        crashMonitor.isEnabled = crashDetectionEnabled
 
         multipeerTransport = MultipeerMeshTransport(
             localNodeId: localNodeId,
@@ -170,15 +329,12 @@ final class RiderMeshViewModel: ObservableObject {
             }
         )
 
-        audioController.$activeGear
-            .receive(on: DispatchQueue.main)
-            .assign(to: &$audioGear)
-        audioController.$localMicLevel
-            .receive(on: DispatchQueue.main)
-            .assign(to: &$localMicLevel)
-        audioController.$isTransmittingVoice
-            .receive(on: DispatchQueue.main)
-            .assign(to: &$isTransmittingVoice)
+        audioController.$activeGear.receive(on: DispatchQueue.main).assign(to: &$audioGear)
+        audioController.$localMicLevel.receive(on: DispatchQueue.main).assign(to: &$localMicLevel)
+        audioController.$isTransmittingVoice.receive(on: DispatchQueue.main).assign(to: &$isTransmittingVoice)
+        mqttRelay.$isRelayConnected.receive(on: DispatchQueue.main).assign(to: &$isRelayConnected)
+        locationEngine.$latestFix.receive(on: DispatchQueue.main).assign(to: &$localGpsFix)
+        crashMonitor.$countdownUi.receive(on: DispatchQueue.main).assign(to: &$crashCountdown)
 
         Publishers.CombineLatest(multipeerTransport.$discoveredConvoys, bleBridge.$discoveredConvoys)
             .map { mcList, bleList in
@@ -200,6 +356,189 @@ final class RiderMeshViewModel: ObservableObject {
             .assign(to: &$discoveredConvoys)
     }
 
+    // MARK: - Auth & Registration
+    func startGoogleSsoSignIn() {
+        authErrorMessage = nil
+        if googleProviderEnabled == false {
+            authErrorMessage = strings.authGoogleDisabledNote
+            return
+        }
+        let verifier = SupabaseAuthClient.generateCodeVerifier()
+        pendingPkceVerifier = verifier
+        let challenge = SupabaseAuthClient.computeS256Challenge(verifier)
+        guard let url = SupabaseAuthClient.buildGooglePkceAuthorizeURL(codeChallenge: challenge) else { return }
+
+        let session = ASWebAuthenticationSession(url: url, callbackURLScheme: "konvox") { [weak self] callbackURL, error in
+            guard let self else { return }
+            if let error {
+                DispatchQueue.main.async {
+                    self.authErrorMessage = error.localizedDescription
+                }
+                return
+            }
+            if let callbackURL {
+                self.handleAuthCallbackURL(callbackURL)
+            }
+        }
+        session.presentationContextProvider = self
+        session.prefersEphemeralWebBrowserSession = false
+        webAuthSession = session
+        session.start()
+    }
+
+    func handleAuthCallbackURL(_ url: URL) {
+        guard url.scheme == "konvox",
+              let code = SupabaseAuthClient.extractAuthCode(from: url),
+              let verifier = pendingPkceVerifier else { return }
+        pendingPkceVerifier = nil
+        isAuthBusy = true
+        authErrorMessage = nil
+        Task {
+            let res = await SupabaseAuthClient.exchangePkceCode(authCode: code, codeVerifier: verifier)
+            await processAuthResult(res)
+        }
+    }
+
+    func signInWithEmail(email: String, password: String) {
+        isAuthBusy = true
+        authErrorMessage = nil
+        Task {
+            let res = await SupabaseAuthClient.signInWithEmailPassword(email: email, password: password)
+            await processAuthResult(res)
+        }
+    }
+
+    func signUpWithEmail(email: String, password: String) {
+        isAuthBusy = true
+        authErrorMessage = nil
+        Task {
+            let res = await SupabaseAuthClient.signUpWithEmailPassword(email: email, password: password)
+            await processAuthResult(res)
+        }
+    }
+
+    func verifyOtp(email: String, code: String) {
+        isAuthBusy = true
+        authErrorMessage = nil
+        Task {
+            let res = await SupabaseAuthClient.verifyEmailOtp(email: email, token: code)
+            await processAuthResult(res)
+        }
+    }
+
+    func cancelOtpFlow() {
+        awaitingOtpEmail = nil
+        authErrorMessage = nil
+    }
+
+    func continueAsOfflineGuest() {
+        isGuestMode = true
+        defaults.set(true, forKey: "rm_guest_mode")
+        authErrorMessage = nil
+    }
+
+    func saveRegistrationForm(name: String, bike: String, bloodType: String, emergencyContact: String) {
+        let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let finalName = cleanName.isEmpty ? "Rider" : cleanName
+        let cleanBike = bike.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanBlood = bloodType.trimmingCharacters(in: .whitespacesAndNewlines)
+        let finalBlood = cleanBlood.isEmpty ? "-" : cleanBlood
+        let cleanEmergency = emergencyContact.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        riderName = finalName
+        bikeLabel = cleanBike
+        self.bloodType = finalBlood
+        self.emergencyContact = cleanEmergency
+        hasCompletedRegistration = true
+
+        defaults.set(finalName, forKey: "rm_name")
+        defaults.set(cleanBike, forKey: "rm_bike")
+        defaults.set(finalBlood, forKey: "rm_blood")
+        defaults.set(cleanEmergency, forKey: "rm_emergency")
+        defaults.set(true, forKey: "rm_has_reg")
+
+        if let sessData = defaults.data(forKey: "rm_auth_session"),
+           let sess = try? JSONDecoder().decode(AuthSession.self, from: sessData) {
+            isAuthBusy = true
+            let profile = RiderRegistrationProfile(
+                userId: sess.userId,
+                email: sess.email,
+                displayName: finalName,
+                bikeModel: cleanBike,
+                bloodType: finalBlood,
+                emergencyContact: cleanEmergency,
+                authProvider: sess.authProvider
+            )
+            Task {
+                _ = await SupabaseAuthClient.upsertRiderProfile(profile, accessToken: sess.accessToken)
+                await MainActor.run { self.isAuthBusy = false }
+            }
+        }
+    }
+
+    func openEditRegistration() {
+        hasCompletedRegistration = false
+    }
+
+    func signOutAccount() {
+        if isRideActive { stopRide() }
+        defaults.removeObject(forKey: "rm_auth_session")
+        defaults.set(false, forKey: "rm_has_reg")
+        defaults.set(false, forKey: "rm_guest_mode")
+        isSignedIn = false
+        hasCompletedRegistration = false
+        isGuestMode = false
+        verifiedEmail = ""
+        awaitingOtpEmail = nil
+    }
+
+    private func processAuthResult(_ res: AuthActionResult<AuthSession>) async {
+        switch res {
+        case .success(let sess):
+            if let encoded = try? JSONEncoder().encode(sess) {
+                defaults.set(encoded, forKey: "rm_auth_session")
+            }
+            let cloud = await SupabaseAuthClient.fetchRiderProfile(userId: sess.userId, accessToken: sess.accessToken)
+            await MainActor.run {
+                if let cloud, !cloud.displayName.isEmpty {
+                    self.riderName = cloud.displayName
+                    self.bikeLabel = cloud.bikeModel
+                    self.bloodType = cloud.bloodType
+                    self.emergencyContact = cloud.emergencyContact
+                    self.hasCompletedRegistration = true
+                    self.defaults.set(cloud.displayName, forKey: "rm_name")
+                    self.defaults.set(cloud.bikeModel, forKey: "rm_bike")
+                    self.defaults.set(cloud.bloodType, forKey: "rm_blood")
+                    self.defaults.set(cloud.emergencyContact, forKey: "rm_emergency")
+                    self.defaults.set(true, forKey: "rm_has_reg")
+                } else {
+                    let prefix = String(sess.email.split(separator: "@").first ?? "")
+                    if !prefix.isEmpty { self.riderName = String(prefix.prefix(16)) }
+                    self.hasCompletedRegistration = false
+                }
+                self.verifiedEmail = sess.email
+                self.awaitingOtpEmail = nil
+                self.isGuestMode = false
+                self.defaults.set(false, forKey: "rm_guest_mode")
+                self.isSignedIn = true
+                self.isAuthBusy = false
+            }
+
+        case .needsOtpConfirmation(let email):
+            await MainActor.run {
+                self.awaitingOtpEmail = email
+                self.isAuthBusy = false
+            }
+
+        case .failure(let msg):
+            await MainActor.run {
+                self.authErrorMessage = msg
+                self.isAuthBusy = false
+            }
+        }
+    }
+
+    // MARK: - Permissions & Preferences
     func refreshPermissionsAndScan() {
         let status = AVAudioSession.sharedInstance().recordPermission
         isMicPermissionGranted = (status == .granted)
@@ -219,6 +558,7 @@ final class RiderMeshViewModel: ObservableObject {
                 }
             }
         }
+        locationEngine.requestPermissionIfNeeded()
     }
 
     func setLanguage(_ lang: AppLanguage) {
@@ -241,11 +581,7 @@ final class RiderMeshViewModel: ObservableObject {
     }
 
     func updateProfile(name: String, bike: String) {
-        let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        riderName = cleanName.isEmpty ? "Rider" : cleanName
-        bikeLabel = bike.trimmingCharacters(in: .whitespacesAndNewlines)
-        defaults.set(riderName, forKey: "rm_name")
-        defaults.set(bikeLabel, forKey: "rm_bike")
+        saveRegistrationForm(name: name, bike: bike, bloodType: bloodType, emergencyContact: emergencyContact)
     }
 
     func toggleVoiceAlerts(_ enabled: Bool) {
@@ -258,6 +594,12 @@ final class RiderMeshViewModel: ObservableObject {
         twsButtonMuteEnabled = enabled
         defaults.set(enabled, forKey: "rm_tws_mute")
         audioController.setTwsButtonMuteEnabled(enabled)
+    }
+
+    func toggleCrashDetection(_ enabled: Bool) {
+        crashDetectionEnabled = enabled
+        defaults.set(enabled, forKey: "rm_crash_det")
+        crashMonitor.isEnabled = enabled
     }
 
     func toggleLobbyMicTest() {
@@ -278,6 +620,32 @@ final class RiderMeshViewModel: ObservableObject {
         audioController.stopLobbyMicTest()
     }
 
+    // MARK: - Map Tiles
+    func tileImage(zoom: Int, x: Int, y: Int, isDark: Bool) -> UIImage? {
+        tileCache.getTileOrFetch(zoom: zoom, x: x, y: y, isDark: isDark) { [weak self] in
+            self?.tileCacheRevision += 1
+        }
+    }
+
+    func prefetchMapArea(lat: Double, lon: Double, isDark: Bool) {
+        guard !isCachingArea else { return }
+        isCachingArea = true
+        tileCache.prefetchAreaAround(
+            latitude: lat,
+            longitude: lon,
+            isDark: isDark,
+            onProgress: { [weak self] d, t in
+                self?.cacheDone = d
+                self?.cacheTotal = t
+            },
+            onFinished: { [weak self] in
+                self?.isCachingArea = false
+                self?.tileCacheRevision += 1
+            }
+        )
+    }
+
+    // MARK: - Convoy Lifecycle & Hybrid Actions
     func createAndStartConvoy(name: String, pin: String) {
         let alphabet = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
         let code = String((0..<4).map { _ in alphabet.randomElement()! })
@@ -300,16 +668,23 @@ final class RiderMeshViewModel: ObservableObject {
         }
 
         meshRouter.clearAll()
+        hazardEngine.clear()
         isMicMuted = false
         audioController.setMicMuted(false)
         audioController.startFullDuplexSession()
         multipeerTransport.startConvoyMesh(config: config, riderName: riderName)
         bleBridge.startConvoyBridge(config: config, riderName: riderName)
+        mqttRelay.startRelay(convoyId: config.convoyId, pinVerifier: config.pinVerifier)
+        locationEngine.start()
+        crashMonitor.start()
 
         activeConvoy = config
         isRideActive = true
         peers = []
-        recentEvents = ["🏍️ Mesh '\(config.convoyName)' \(language == .indonesian ? "aktif" : "live")"]
+        waypoints = []
+        activeSosAlert = nil
+        latestStatusBanner = nil
+        recentEvents = ["[LIVE] KONVOX '\(config.convoyName)'"]
 
         UIDevice.current.isBatteryMonitoringEnabled = true
         startSweepTimer()
@@ -318,14 +693,21 @@ final class RiderMeshViewModel: ObservableObject {
     func stopRide() {
         heartbeatTimer?.invalidate()
         heartbeatTimer = nil
+        crashMonitor.stop()
+        locationEngine.stop()
+        mqttRelay.stopRelay()
         bleBridge.stopConvoyBridge()
         multipeerTransport.stopConvoyMesh()
         meshRouter.clearAll()
+        hazardEngine.clear()
         audioController.stopFullDuplexSession()
 
         isRideActive = false
         activeConvoy = nil
         peers = []
+        waypoints = []
+        activeSosAlert = nil
+        latestStatusBanner = nil
         isMicMuted = false
         latestQuickAlert = nil
         refreshPermissionsAndScan()
@@ -340,13 +722,75 @@ final class RiderMeshViewModel: ObservableObject {
 
     func sendQuickAlert(_ alert: QuickAlertType) {
         meshRouter.originateQuickAlert(alert)
+        if alert == .hazardAhead && localGpsFix != nil {
+            dropWaypoint(.pothole)
+        }
         audioController.playRisingEarcon()
-        appendEventLog("📤 \(alert.emoji) \(alert.buttonLabel(strings))")
+        appendEventLog("[ALERT] \(alert.buttonLabel(strings))")
     }
 
-    func dismissAlertBanner() {
-        latestQuickAlert = nil
+    func dropWaypoint(_ category: WaypointCategory) {
+        guard let fix = localGpsFix else {
+            appendEventLog("[GPS] \(strings.mapWaitingGpsFix)")
+            return
+        }
+        let wp = ConvoyWaypoint(
+            waypointId: Int.random(in: 1...Int(Int32.max)),
+            originNodeId: localNodeId,
+            senderName: riderName,
+            category: category,
+            latitude: fix.latitude,
+            longitude: fix.longitude,
+            headingDeg: fix.headingDeg,
+            ttlMinutes: category == .regroupPoint ? 180 : 45,
+            createdAtEpochSec: Int64(Date().timeIntervalSince1970),
+            label: ""
+        )
+        waypoints = hazardEngine.addOrUpdateWaypoint(wp)
+        meshRouter.originateWaypoint(wp)
+        audioController.playRisingEarcon()
+        appendEventLog("[PIN] \(category.label(strings))")
     }
+
+    func sendRiderStatus(_ status: RiderStatusType) {
+        meshRouter.originateRiderStatus(
+            status,
+            senderName: riderName,
+            latitude: localGpsFix?.latitude,
+            longitude: localGpsFix?.longitude
+        )
+        audioController.playRisingEarcon()
+        appendEventLog("[STATUS] \(status.buttonLabel(strings))")
+    }
+
+    func cancelCrashCountdown() {
+        let wasSent = crashMonitor.cancelCountdown()
+        if wasSent {
+            let bat = Int(max(1, UIDevice.current.batteryLevel * 100))
+            meshRouter.originateSosAlert(
+                SosAlertEvent(
+                    originNodeId: localNodeId,
+                    senderName: riderName,
+                    state: .cancelledOk,
+                    latitude: localGpsFix?.latitude ?? 0,
+                    longitude: localGpsFix?.longitude ?? 0,
+                    peakGForce: 0,
+                    preImpactSpeedKmh: 0,
+                    batteryPercent: UIDevice.current.batteryLevel < 0 ? 100 : bat,
+                    timestampEpochSec: Int64(Date().timeIntervalSince1970),
+                    medicalTag: ""
+                )
+            )
+        }
+    }
+
+    func triggerManualSos() {
+        crashMonitor.triggerManualSos()
+    }
+
+    func dismissAlertBanner() { latestQuickAlert = nil }
+    func dismissSosBanner() { activeSosAlert = nil }
+    func dismissStatusBanner() { latestStatusBanner = nil }
 
     private func startSweepTimer() {
         heartbeatTimer?.invalidate()
@@ -355,8 +799,10 @@ final class RiderMeshViewModel: ObservableObject {
             guard let self else { return }
             self.sweepTickCount += 1
             let snap = self.meshRouter.sweepAndSnapshotPeers()
+            let activeWps = self.hazardEngine.snapshotActive()
             DispatchQueue.main.async {
                 self.peers = snap
+                self.waypoints = activeWps
             }
             if self.sweepTickCount % 3 == 0 {
                 self.sendImmediateHeartbeat()

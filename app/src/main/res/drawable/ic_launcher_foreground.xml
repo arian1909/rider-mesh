@@ -4,35 +4,42 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Outer Mesh Radio Waves -->
+    <!-- Brushed Silverstone Hex Crest Backdrop -->
+    <path
+        android:fillColor="#1A1F28"
+        android:pathData="M54,22 L81,37 L81,71 L54,86 L27,71 L27,37 Z"
+        android:strokeWidth="2.2"
+        android:strokeColor="#647082" />
+    <!-- Upper Converging Y Arms (Road Fork -> reads KONVOY) -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M27,39 A30,30 0 0,1 81,39"
-        android:strokeWidth="3.5"
-        android:strokeColor="#00E676"
+        android:pathData="M37,37 L54,54 L71,37"
+        android:strokeWidth="7.2"
+        android:strokeColor="#EDF1F7"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- Vertical Main Y Stem -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,54 L54,75"
+        android:strokeWidth="7.2"
+        android:strokeColor="#D5DCE6"
+        android:strokeLineCap="round" />
+    <!-- Precision-Gapped Lower-Right & Lower-Left Steel Spurs forming X/Y Ambigram (KONVOX) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M60,59 L71,72"
+        android:strokeWidth="6.4"
+        android:strokeColor="#8B96A8"
         android:strokeLineCap="round" />
     <path
         android:fillColor="#00000000"
-        android:pathData="M34,44 A22,22 0 0,1 74,44"
-        android:strokeWidth="3"
-        android:strokeColor="#69F0AE"
+        android:pathData="M48,59 L37,72"
+        android:strokeWidth="5.2"
+        android:strokeColor="#5E6878"
         android:strokeLineCap="round" />
-    <!-- Stylized Rider Helmet Silhouette -->
+    <!-- Center Road-Leader Node -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M34,58 C34,44 43,36 55,36 C68,36 76,45 76,58 L76,68 C76,72 73,75 69,75 L46,75 C39,75 34,70 34,63 Z" />
-    <!-- Helmet Visor Cutout -->
-    <path
-        android:fillColor="#0B1320"
-        android:pathData="M52,48 L74,50 L74,61 L55,61 C50,61 48,57 49,52 Z" />
-    <!-- Active Mesh Intercom Boom Node -->
-    <path
-        android:fillColor="#00E676"
-        android:pathData="M45,67m-5,0a5,5 0,1 1,10 0a5,5 0,1 1,-10 0" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M50,67 L64,67"
-        android:strokeWidth="3"
-        android:strokeColor="#00E676"
-        android:strokeLineCap="round" />
+        android:fillColor="#4E9F76"
+        android:pathData="M54,34m-3.6,0a3.6,3.6 0,1 1,7.2 0a3.6,3.6 0,1 1,-7.2 0" />
 </vector>

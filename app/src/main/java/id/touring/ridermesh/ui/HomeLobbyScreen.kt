@@ -91,6 +91,10 @@ import id.touring.ridermesh.system.ReadinessSnapshot
 import id.touring.ridermesh.ui.i18n.AppLanguage
 import id.touring.ridermesh.ui.i18n.AppStrings
 import id.touring.ridermesh.ui.i18n.AppThemeMode
+import id.touring.ridermesh.ui.icons.KonvoxBrandMark
+import id.touring.ridermesh.ui.icons.KonvoxIconKind
+import id.touring.ridermesh.ui.icons.KonvoxVectorIcon
+import id.touring.ridermesh.ui.icons.KonvoxWordmark
 import id.touring.ridermesh.ui.theme.LocalRiderPalette
 import kotlin.math.sin
 
@@ -103,6 +107,8 @@ fun HomeLobbyScreen(
     readiness: ReadinessSnapshot,
     riderName: String,
     bikeLabel: String,
+    verifiedEmail: String,
+    isSignedIn: Boolean,
     audioGear: ActiveAudioGear,
     isMicTesting: Boolean,
     micLevel: Float,
@@ -122,6 +128,8 @@ fun HomeLobbyScreen(
     onDismissOemHint: () -> Unit,
     onOpenGuide: () -> Unit,
     onUpdateProfile: (name: String, bike: String) -> Unit,
+    onEditRegistration: () -> Unit,
+    onSignOut: () -> Unit,
     onToggleMicTest: () -> Unit,
     onCreateConvoy: (name: String, pin: String) -> Unit,
     onJoinConvoy: (ConvoyConfig) -> Unit
@@ -149,41 +157,25 @@ fun HomeLobbyScreen(
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. Stealth Metallic Top Bar
+            // 1. Stealth Metallic Top Bar (Custom KONVOX X/Y Ambigram Brand)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(13.dp))
-                        .background(p.heroCtaGradient)
-                        .border(1.dp, p.cardBorder, RoundedCornerShape(13.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.Rounded.Hub,
-                        contentDescription = null,
-                        tint = p.heroOnAccent,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
+                KonvoxBrandMark(size = 44.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "RiderMesh",
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.ExtraBold,
+                    KonvoxWordmark(
+                        fontSize = 21.sp,
                         color = p.textPrimary,
-                        maxLines = 1
+                        spurColor = p.accentSilver
                     )
                     Text(
                         text = strings.appTagline,
-                        fontSize = 11.5.sp,
+                        fontSize = 11.sp,
                         color = p.textSecondary,
                         maxLines = 2,
-                        lineHeight = 15.sp
+                        lineHeight = 14.5.sp
                     )
                 }
                 Spacer(Modifier.width(10.dp))
@@ -345,16 +337,20 @@ fun HomeLobbyScreen(
                 }
             )
 
-            // 7. Rider Identity + Headset Auto-Router + Auto Noise Reduction Mic Studio
+            // 7. Rider Identity + Cloud Account + Headset Auto-Router + Auto Noise Reduction Mic Studio
             RiderAndAudioStudioCard(
                 strings = strings,
                 riderName = riderName,
                 bikeLabel = bikeLabel,
+                verifiedEmail = verifiedEmail,
+                isSignedIn = isSignedIn,
                 audioGear = audioGear,
                 isMicTesting = isMicTesting,
                 micLevel = micLevel,
                 micVoiceActive = micVoiceActive,
                 onEditProfile = { showEditProfileDialog = true },
+                onEditRegistration = onEditRegistration,
+                onSignOut = onSignOut,
                 onPairBluetooth = onOpenBluetoothPairing,
                 onToggleMicTest = {
                     if (readiness.allPermissionsGranted) onToggleMicTest() else onRequestPermissions()
@@ -953,11 +949,15 @@ private fun RiderAndAudioStudioCard(
     strings: AppStrings,
     riderName: String,
     bikeLabel: String,
+    verifiedEmail: String,
+    isSignedIn: Boolean,
     audioGear: ActiveAudioGear,
     isMicTesting: Boolean,
     micLevel: Float,
     micVoiceActive: Boolean,
     onEditProfile: () -> Unit,
+    onEditRegistration: () -> Unit,
+    onSignOut: () -> Unit,
     onPairBluetooth: () -> Unit,
     onToggleMicTest: () -> Unit
 ) {
@@ -1012,6 +1012,22 @@ private fun RiderAndAudioStudioCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (isSignedIn && verifiedEmail.isNotBlank()) {
+                        Text(
+                            text = "${strings.regCloudSyncedBadge} • $verifiedEmail",
+                            color = p.liveTactical,
+                            fontSize = 10.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    } else {
+                        Text(
+                            text = strings.regGuestLocalBadge,
+                            color = p.amberTactical,
+                            fontSize = 10.5.sp,
+                            maxLines = 1
+                        )
+                    }
                 }
                 Spacer(Modifier.width(8.dp))
                 Surface(
@@ -1034,6 +1050,60 @@ private fun RiderAndAudioStudioCard(
                             softWrap = false
                         )
                     }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(11.dp))
+                        .clickable { onEditRegistration() },
+                    color = p.cardElevated,
+                    shape = RoundedCornerShape(11.dp),
+                    border = BorderStroke(1.dp, p.cardBorder)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        KonvoxVectorIcon(
+                            kind = if (isSignedIn) KonvoxIconKind.CLOUD_SYNC else KonvoxIconKind.SHIELD_CHECK,
+                            tint = p.accentSilver,
+                            size = 14.dp
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = strings.editRegistrationBtn,
+                            color = p.textPrimary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Surface(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(11.dp))
+                        .clickable { onSignOut() },
+                    color = p.cardElevated,
+                    shape = RoundedCornerShape(11.dp),
+                    border = BorderStroke(1.dp, p.cardBorder)
+                ) {
+                    Text(
+                        text = strings.signOutBtn,
+                        color = p.dangerTactical,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
                 }
             }
 

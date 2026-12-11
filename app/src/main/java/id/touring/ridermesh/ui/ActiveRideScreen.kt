@@ -38,7 +38,6 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HeadsetMic
-import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
@@ -58,6 +57,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -73,15 +73,24 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import id.touring.ridermesh.model.LocalGpsFix
 import id.touring.ridermesh.model.PeerConnectionState
 import id.touring.ridermesh.model.QuickAlertType
 import id.touring.ridermesh.model.RiderPeer
+import id.touring.ridermesh.model.RiderStatusType
+import id.touring.ridermesh.model.WaypointCategory
+import id.touring.ridermesh.navigation.GeoMath
+import id.touring.ridermesh.navigation.MapTileCacheManager
 import id.touring.ridermesh.system.RideSessionUiState
 import id.touring.ridermesh.ui.i18n.AppLanguage
 import id.touring.ridermesh.ui.i18n.AppStrings
 import id.touring.ridermesh.ui.i18n.AppThemeMode
+import id.touring.ridermesh.ui.icons.KonvoxBrandMark
+import id.touring.ridermesh.ui.icons.KonvoxIconKind
+import id.touring.ridermesh.ui.icons.KonvoxVectorIcon
 import id.touring.ridermesh.ui.theme.LocalRiderPalette
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @Composable
 fun ActiveRideScreen(
@@ -90,16 +99,31 @@ fun ActiveRideScreen(
     language: AppLanguage,
     themeMode: AppThemeMode,
     state: RideSessionUiState,
+    tileCacheManager: MapTileCacheManager,
+    tileCacheRevision: Int,
+    isCachingArea: Boolean,
+    cacheDone: Int,
+    cacheTotal: Int,
     onToggleLanguage: () -> Unit,
     onCycleThemeMode: () -> Unit,
     onToggleMute: () -> Unit,
     onSendQuickAlert: (QuickAlertType) -> Unit,
     onDismissAlertBanner: () -> Unit,
+    onDropWaypoint: (WaypointCategory) -> Unit,
+    onSendRiderStatus: (RiderStatusType) -> Unit,
+    onTriggerManualSos: () -> Unit,
+    onCancelCrashCountdown: () -> Unit,
+    onDismissSosBanner: () -> Unit,
+    onDismissStatusBanner: () -> Unit,
+    onTileReady: () -> Unit,
+    onRequestCacheArea: (lat: Double, lon: Double, isDark: Boolean) -> Unit,
     onToggleVoiceAlerts: (Boolean) -> Unit,
     onToggleTwsMuteButton: (Boolean) -> Unit,
+    onToggleCrashDetection: (Boolean) -> Unit,
     onStopRide: () -> Unit
 ) {
     val p = LocalRiderPalette.current
+    var activeTab by remember { mutableIntStateOf(0) } // 0 = Intercom, 1 = Map & Radar
     var showQrModal by remember { mutableStateOf(false) }
     var showStopConfirm by remember { mutableStateOf(false) }
     var showRideSettings by remember { mutableStateOf(false) }
@@ -137,9 +161,9 @@ fun ActiveRideScreen(
                 .padding(contentPadding)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. Stealth Metallic Cockpit Header
+            // 1. Stealth Metallic Cockpit Header with KONVOX Emblem
             Card(
                 colors = CardDefaults.cardColors(containerColor = p.cardSurface),
                 shape = RoundedCornerShape(20.dp),
@@ -153,19 +177,11 @@ fun ActiveRideScreen(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(p.silverPillGradient),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Rounded.Hub, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
-                        }
+                        KonvoxBrandMark(size = 42.dp)
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = state.activeConvoy?.convoyName ?: "RiderMesh",
+                                text = state.activeConvoy?.convoyName ?: "KONVOX",
                                 color = p.textPrimary,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 17.sp,
@@ -262,20 +278,24 @@ fun ActiveRideScreen(
 
                         Surface(
                             modifier = Modifier.weight(1f),
-                            color = p.slateSoftBg,
+                            color = if (state.isRelayConnected) p.silverSoftBg else p.slateSoftBg,
                             shape = RoundedCornerShape(9.dp)
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = p.accentSilver, modifier = Modifier.size(13.dp))
-                                Spacer(Modifier.width(4.dp))
+                                KonvoxVectorIcon(
+                                    kind = KonvoxIconKind.MESH_NODES,
+                                    tint = if (state.isRelayConnected) p.accentSilver else p.liveTactical,
+                                    size = 13.dp
+                                )
+                                Spacer(Modifier.width(5.dp))
                                 Text(
-                                    text = strings.autoNoiseBadge,
-                                    color = p.textSecondary,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 11.sp,
+                                    text = if (state.isRelayConnected) strings.transportHybridLive else strings.transportMeshOnly,
+                                    color = p.textPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.5.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -285,7 +305,132 @@ fun ActiveRideScreen(
                 }
             }
 
-            // 2. Incoming Quick Alert Banner
+            // 2. 2-Tab Cockpit Switcher: INTERKOM | PETA & RADAR
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(15.dp))
+                    .background(p.cardSurface)
+                    .border(1.dp, p.cardBorder, RoundedCornerShape(15.dp))
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                RideTabChip(
+                    modifier = Modifier.weight(1f),
+                    icon = KonvoxIconKind.HEADSET_GEAR,
+                    label = strings.tabIntercom,
+                    selected = activeTab == 0,
+                    onClick = { activeTab = 0 }
+                )
+                RideTabChip(
+                    modifier = Modifier.weight(1f),
+                    icon = KonvoxIconKind.TACTICAL_MAP,
+                    label = strings.tabMapRadar,
+                    selected = activeTab == 1,
+                    onClick = { activeTab = 1 }
+                )
+            }
+
+            // Persistent Compact Quick Mute Bar when viewing Map & Radar tab
+            AnimatedVisibility(visible = activeTab == 1) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(15.dp))
+                        .clickable { onToggleMute() },
+                    color = if (state.isMicMuted) p.dangerSoftBg else p.tacticalGreenBg,
+                    shape = RoundedCornerShape(15.dp),
+                    border = BorderStroke(1.2.dp, if (state.isMicMuted) p.dangerTactical else p.liveTactical)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = if (state.isMicMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
+                            contentDescription = null,
+                            tint = if (state.isMicMuted) p.dangerTactical else p.liveTactical,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = when {
+                                state.isMicMuted -> strings.micMutedTitle
+                                state.isTransmittingVoice -> strings.micSpeakingTitle
+                                else -> strings.micOpenTitle
+                            },
+                            color = p.textPrimary,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 12.sp,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = if (state.isMicMuted) strings.notifUnmuteAction else strings.notifMuteAction,
+                            color = if (state.isMicMuted) p.dangerTactical else p.liveTactical,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 11.5.sp
+                        )
+                    }
+                }
+            }
+
+            // 3. Emergency Incoming SOS Banner
+            AnimatedVisibility(visible = state.activeSosAlert != null) {
+                state.activeSosAlert?.let { sos ->
+                    val distStr = state.localGpsFix?.let { fix ->
+                        GeoMath.formatDistance(GeoMath.haversineMeters(fix.latitude, fix.longitude, sos.latitude, sos.longitude))
+                    } ?: "-"
+                    val medSuffix = if (sos.medicalTag.isNotBlank()) " • ${sos.medicalTag}" else ""
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = p.dangerSoftBg,
+                        shape = RoundedCornerShape(18.dp),
+                        border = BorderStroke(2.dp, p.dangerTactical)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                KonvoxVectorIcon(KonvoxIconKind.SOS_SHIELD, p.dangerTactical, 22.dp)
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = strings.sosActiveBannerTitle(sos.senderName),
+                                    color = p.dangerTactical,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            Text(
+                                text = strings.sosActiveBannerSub(distStr, sos.preImpactSpeedKmh, medSuffix),
+                                color = p.textPrimary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.5.sp
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = { activeTab = 1 },
+                                    colors = ButtonDefaults.buttonColors(containerColor = p.dangerTactical, contentColor = Color.White),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(strings.tabMapRadar, fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                                }
+                                OutlinedButton(
+                                    onClick = onDismissSosBanner,
+                                    border = BorderStroke(1.dp, p.dangerTactical),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text(strings.sosDismissBtn, color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4. Incoming Quick Alert or Status Banner
             AnimatedVisibility(visible = state.latestQuickAlert != null) {
                 state.latestQuickAlert?.let { alert ->
                     Surface(
@@ -303,18 +448,20 @@ fun ActiveRideScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
+                            KonvoxVectorIcon(alert.alertType.iconKind, p.amberTactical, 22.dp)
+                            Spacer(Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "${alert.alertType.emoji} ${strings.signalFromPrefix(alert.senderName)}",
+                                    text = strings.signalFromPrefix(alert.senderName),
                                     color = p.amberTactical,
                                     fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 12.sp
+                                    fontSize = 11.5.sp
                                 )
                                 Text(
                                     text = "${alert.senderName} ${alert.alertType.spokenAnnouncement(strings)}!",
                                     color = p.textPrimary,
                                     fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 15.5.sp
+                                    fontSize = 14.5.sp
                                 )
                             }
                             Spacer(Modifier.width(8.dp))
@@ -322,228 +469,292 @@ fun ActiveRideScreen(
                                 color = p.cardSurface,
                                 shape = RoundedCornerShape(9.dp)
                             ) {
-                                Text(
-                                    text = "${strings.closeBtn} ✕",
-                                    color = p.textPrimary,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 11.5.sp,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    KonvoxVectorIcon(KonvoxIconKind.CLOSE_X, p.textPrimary, 11.dp)
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = strings.closeBtn,
+                                        color = p.textPrimary,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // 3. Macho Gunmetal / Carbon Stealth Open-Mic Orb
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(if (state.isMicMuted) p.mutedMicGradient else p.activeMicGradient)
-                    .border(
-                        width = 1.5.dp,
-                        color = when {
-                            state.isMicMuted -> p.dangerTactical
-                            state.isTransmittingVoice -> p.liveTactical
-                            else -> p.cardBorder
-                        },
-                        shape = RoundedCornerShape(24.dp)
-                    )
-                    .clickable { onToggleMute() }
-                    .padding(vertical = 22.dp, horizontal = 18.dp)
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Box(
-                            modifier = Modifier
-                                .size(90.dp)
-                                .scale(if (!state.isMicMuted) livePulse else 1f)
-                                .clip(CircleShape)
-                                .background(
-                                    if (state.isMicMuted) p.dangerTactical.copy(alpha = 0.2f)
-                                    else if (state.isTransmittingVoice) p.liveTactical.copy(alpha = 0.25f)
-                                    else Color.White.copy(alpha = 0.08f)
-                                )
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(68.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.14f)),
-                            contentAlignment = Alignment.Center
+            AnimatedVisibility(visible = state.latestStatusBanner != null) {
+                state.latestStatusBanner?.let { st ->
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onDismissStatusBanner() },
+                        color = p.slateSoftBg,
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, p.accentSilver)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(13.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = if (state.isMicMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
-                                contentDescription = null,
-                                tint = when {
-                                    state.isMicMuted -> Color(0xFFFCA5A5)
-                                    state.isTransmittingVoice -> Color(0xFF6EE7B7)
-                                    else -> Color(0xFFE5E7EB)
-                                },
-                                modifier = Modifier.size(34.dp)
+                            KonvoxVectorIcon(st.status.iconKind, p.accentSilver, 19.dp)
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = "${st.senderName} ${st.status.spokenText(strings)}",
+                                color = p.textPrimary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            KonvoxVectorIcon(KonvoxIconKind.CLOSE_X, p.textSecondary, 13.dp)
+                        }
+                    }
+                }
+            }
+
+            if (activeTab == 0) {
+                // INTERCOM TAB
+                // Macho Gunmetal / Carbon Stealth Open-Mic Orb
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(if (state.isMicMuted) p.mutedMicGradient else p.activeMicGradient)
+                        .border(
+                            width = 1.5.dp,
+                            color = when {
+                                state.isMicMuted -> p.dangerTactical
+                                state.isTransmittingVoice -> p.liveTactical
+                                else -> p.cardBorder
+                            },
+                            shape = RoundedCornerShape(24.dp)
+                        )
+                        .clickable { onToggleMute() }
+                        .padding(vertical = 22.dp, horizontal = 18.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Box(
+                                modifier = Modifier
+                                    .size(90.dp)
+                                    .scale(if (!state.isMicMuted) livePulse else 1f)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (state.isMicMuted) p.dangerTactical.copy(alpha = 0.2f)
+                                        else if (state.isTransmittingVoice) p.liveTactical.copy(alpha = 0.25f)
+                                        else Color.White.copy(alpha = 0.08f)
+                                    )
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(68.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (state.isMicMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
+                                    contentDescription = null,
+                                    tint = when {
+                                        state.isMicMuted -> Color(0xFFFCA5A5)
+                                        state.isTransmittingVoice -> Color(0xFF6EE7B7)
+                                        else -> Color(0xFFE5E7EB)
+                                    },
+                                    modifier = Modifier.size(34.dp)
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = when {
+                                state.isMicMuted -> strings.micMutedTitle
+                                state.isTransmittingVoice -> strings.micSpeakingTitle
+                                else -> strings.micOpenTitle
+                            },
+                            color = Color.White,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 18.sp,
+                            textAlign = TextAlign.Center
+                        )
+
+                        Text(
+                            text = if (state.isMicMuted) strings.micMutedHint else strings.micOpenHint,
+                            color = Color(0xFFD1D5DB),
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center
+                        )
+
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = p.accentSilver, modifier = Modifier.size(13.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text(strings.autoNoiseBadge, color = Color(0xFFAEB6C2), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        }
+
+                        if (!state.isMicMuted) {
+                            CockpitVoiceWaveBar(
+                                level = state.localMicLevel,
+                                speaking = state.isTransmittingVoice,
+                                accent = if (state.isTransmittingVoice) p.liveTactical else Color(0xFF9CA3AF)
                             )
                         }
                     }
-
-                    Text(
-                        text = when {
-                            state.isMicMuted -> strings.micMutedTitle
-                            state.isTransmittingVoice -> strings.micSpeakingTitle
-                            else -> strings.micOpenTitle
-                        },
-                        color = Color.White,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 18.sp,
-                        textAlign = TextAlign.Center
-                    )
-
-                    Text(
-                        text = if (state.isMicMuted) strings.micMutedHint else strings.micOpenHint,
-                        color = Color(0xFFD1D5DB),
-                        fontSize = 12.sp,
-                        textAlign = TextAlign.Center
-                    )
-
-                    if (!state.isMicMuted) {
-                        CockpitVoiceWaveBar(
-                            level = state.localMicLevel,
-                            speaking = state.isTransmittingVoice,
-                            accent = if (state.isTransmittingVoice) p.liveTactical else Color(0xFF9CA3AF)
-                        )
-                    }
                 }
-            }
 
-            // 4. Convoy Telemetry Roster Card
-            Card(
-                colors = CardDefaults.cardColors(containerColor = p.cardSurface),
-                shape = RoundedCornerShape(20.dp),
-                border = BorderStroke(1.dp, p.cardBorder)
-            ) {
-                Column(
-                    modifier = Modifier.padding(15.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                // Convoy Telemetry Roster Card
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = p.cardSurface),
+                    shape = RoundedCornerShape(20.dp),
+                    border = BorderStroke(1.dp, p.cardBorder)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
+                    Column(
+                        modifier = Modifier.padding(15.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text(
-                            text = strings.convoyMembersTitle(connectedPeersCount + 1),
-                            color = p.textPrimary,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 15.5.sp,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (waitingPeersCount > 0) {
-                            Surface(color = p.bronzeSoftBg, shape = RoundedCornerShape(9.dp)) {
-                                Text(
-                                    text = strings.laggingCountBadge(waitingPeersCount),
-                                    color = p.amberTactical,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    SelfRiderRow(state = state, strings = strings)
-
-                    if (state.peers.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(p.cardElevated)
-                                .padding(16.dp),
-                            contentAlignment = Alignment.Center
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = strings.waitingFriendsEmpty(state.activeConvoy?.convoyName ?: "RiderMesh"),
-                                color = p.textSecondary,
-                                fontSize = 13.sp,
-                                textAlign = TextAlign.Center,
-                                lineHeight = 18.sp
+                                text = strings.convoyMembersTitle(connectedPeersCount + 1),
+                                color = p.textPrimary,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 15.5.sp,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (waitingPeersCount > 0) {
+                                Surface(color = p.bronzeSoftBg, shape = RoundedCornerShape(9.dp)) {
+                                    Text(
+                                        text = strings.laggingCountBadge(waitingPeersCount),
+                                        color = p.amberTactical,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        SelfRiderRow(state = state, strings = strings)
+
+                        if (state.peers.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(p.cardElevated)
+                                    .padding(16.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = strings.waitingFriendsEmpty(state.activeConvoy?.convoyName ?: "KONVOX"),
+                                    color = p.textSecondary,
+                                    fontSize = 13.sp,
+                                    textAlign = TextAlign.Center,
+                                    lineHeight = 18.sp
+                                )
+                            }
+                        } else {
+                            state.peers.forEach { peer ->
+                                PeerRiderRow(peer = peer, localFix = state.localGpsFix, strings = strings)
+                            }
+                        }
+                    }
+                }
+
+                // Custom Vector Zero-Emoji 1-Tap Quick Voice Signals
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = p.cardSurface),
+                    shape = RoundedCornerShape(20.dp),
+                    border = BorderStroke(1.dp, p.cardBorder)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = strings.quickSignalsTitle,
+                            color = p.textSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            QuickAlertTile(
+                                modifier = Modifier.weight(1f),
+                                iconKind = QuickAlertType.WAIT_FOR_ME.iconKind,
+                                label = QuickAlertType.WAIT_FOR_ME.buttonLabel(strings),
+                                accent = p.amberTactical,
+                                onClick = { onSendQuickAlert(QuickAlertType.WAIT_FOR_ME) }
+                            )
+                            QuickAlertTile(
+                                modifier = Modifier.weight(1f),
+                                iconKind = QuickAlertType.HAZARD_AHEAD.iconKind,
+                                label = QuickAlertType.HAZARD_AHEAD.buttonLabel(strings),
+                                accent = p.dangerTactical,
+                                onClick = { onSendQuickAlert(QuickAlertType.HAZARD_AHEAD) }
                             )
                         }
-                    } else {
-                        state.peers.forEach { peer ->
-                            PeerRiderRow(peer = peer, strings = strings)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            QuickAlertTile(
+                                modifier = Modifier.weight(1f),
+                                iconKind = QuickAlertType.NEED_FUEL.iconKind,
+                                label = QuickAlertType.NEED_FUEL.buttonLabel(strings),
+                                accent = p.textPrimary,
+                                onClick = { onSendQuickAlert(QuickAlertType.NEED_FUEL) }
+                            )
+                            QuickAlertTile(
+                                modifier = Modifier.weight(1f),
+                                iconKind = QuickAlertType.PULL_OVER.iconKind,
+                                label = QuickAlertType.PULL_OVER.buttonLabel(strings),
+                                accent = p.textPrimary,
+                                onClick = { onSendQuickAlert(QuickAlertType.PULL_OVER) }
+                            )
                         }
                     }
                 }
+            } else {
+                // MAP & RADAR TAB
+                ConvoyRadarMapSection(
+                    strings = strings,
+                    riderName = state.riderName,
+                    localFix = state.localGpsFix,
+                    peers = state.peers,
+                    waypoints = state.waypoints,
+                    activeSosAlert = state.activeSosAlert,
+                    tileCacheManager = tileCacheManager,
+                    tileCacheRevision = tileCacheRevision,
+                    isCachingArea = isCachingArea,
+                    cacheDone = cacheDone,
+                    cacheTotal = cacheTotal,
+                    onTileReady = onTileReady,
+                    onRequestCacheArea = onRequestCacheArea,
+                    onDropWaypoint = onDropWaypoint,
+                    onSendRiderStatus = onSendRiderStatus,
+                    onTriggerManualSos = onTriggerManualSos
+                )
             }
 
-            // 5. Macho Gunmetal 1-Tap Quick Voice Signals
-            Card(
-                colors = CardDefaults.cardColors(containerColor = p.cardSurface),
-                shape = RoundedCornerShape(20.dp),
-                border = BorderStroke(1.dp, p.cardBorder)
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = strings.quickSignalsTitle,
-                        color = p.textSecondary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        QuickAlertTile(
-                            modifier = Modifier.weight(1f),
-                            emoji = QuickAlertType.WAIT_FOR_ME.emoji,
-                            label = QuickAlertType.WAIT_FOR_ME.buttonLabel(strings),
-                            accent = p.amberTactical,
-                            onClick = { onSendQuickAlert(QuickAlertType.WAIT_FOR_ME) }
-                        )
-                        QuickAlertTile(
-                            modifier = Modifier.weight(1f),
-                            emoji = QuickAlertType.HAZARD_AHEAD.emoji,
-                            label = QuickAlertType.HAZARD_AHEAD.buttonLabel(strings),
-                            accent = p.dangerTactical,
-                            onClick = { onSendQuickAlert(QuickAlertType.HAZARD_AHEAD) }
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        QuickAlertTile(
-                            modifier = Modifier.weight(1f),
-                            emoji = QuickAlertType.NEED_FUEL.emoji,
-                            label = QuickAlertType.NEED_FUEL.buttonLabel(strings),
-                            accent = p.textPrimary,
-                            onClick = { onSendQuickAlert(QuickAlertType.NEED_FUEL) }
-                        )
-                        QuickAlertTile(
-                            modifier = Modifier.weight(1f),
-                            emoji = QuickAlertType.PULL_OVER.emoji,
-                            label = QuickAlertType.PULL_OVER.buttonLabel(strings),
-                            accent = p.textPrimary,
-                            onClick = { onSendQuickAlert(QuickAlertType.PULL_OVER) }
-                        )
-                    }
-                }
-            }
-
-            // 6. Audio Alerts & Headset Controls
+            // 6. Audio Alerts, Headset & Crash SOS Controls
             Card(
                 colors = CardDefaults.cardColors(containerColor = p.cardSurface),
                 shape = RoundedCornerShape(20.dp),
@@ -595,12 +806,21 @@ fun ActiveRideScreen(
                                 Spacer(Modifier.width(8.dp))
                                 Switch(checked = state.twsButtonMuteEnabled, onCheckedChange = onToggleTwsMuteButton)
                             }
+
+                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(strings.crashDetectionToggleTitle, color = p.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                    Text(strings.crashDetectionToggleSub, color = p.textSecondary, fontSize = 11.sp)
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Switch(checked = state.crashDetectionEnabled, onCheckedChange = onToggleCrashDetection)
+                            }
                         }
                     }
                 }
             }
 
-            // 7. Compact Log
+            // 7. Compact Activity Log
             if (state.recentEvents.isNotEmpty()) {
                 Surface(
                     color = p.cardSurface,
@@ -635,6 +855,65 @@ fun ActiveRideScreen(
                 Text(strings.endTouringBtn, color = p.dangerTactical, fontWeight = FontWeight.ExtraBold, maxLines = 1)
             }
         }
+
+        // Full-Screen 15-Second Auto Crash SOS Countdown Overlay
+        if (state.crashCountdown.isCountingDown) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xF01C0B0D))
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    KonvoxVectorIcon(KonvoxIconKind.SOS_SHIELD, Color(0xFFFCA5A5), 64.dp)
+                    Text(
+                        text = strings.sosCountdownTitle,
+                        color = Color.White,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 22.sp,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = "${state.crashCountdown.remainingSeconds}",
+                        color = Color(0xFFFCA5A5),
+                        fontWeight = FontWeight.Black,
+                        fontSize = 68.sp
+                    )
+                    Text(
+                        text = strings.sosCountdownDesc(state.crashCountdown.remainingSeconds),
+                        color = Color(0xFFE5E7EB),
+                        fontSize = 14.sp,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        onClick = onCancelCrashCountdown,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = p.liveTactical,
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(64.dp)
+                    ) {
+                        Text(strings.sosCancelSafeBtn, fontWeight = FontWeight.Black, fontSize = 16.sp)
+                    }
+                    OutlinedButton(
+                        onClick = onTriggerManualSos,
+                        border = BorderStroke(1.5.dp, Color(0xFFFCA5A5)),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(strings.sosSendNowBtn, color = Color(0xFFFCA5A5), fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
     }
 
     if (showQrModal) {
@@ -652,7 +931,7 @@ fun ActiveRideScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(strings.inviteQrDesc(convoy?.convoyName ?: "RiderMesh"), color = p.textSecondary, fontSize = 13.sp, textAlign = TextAlign.Center)
+                    Text(strings.inviteQrDesc(convoy?.convoyName ?: "KONVOX"), color = p.textSecondary, fontSize = 13.sp, textAlign = TextAlign.Center)
                     Text(convoy?.convoyId ?: "-", color = p.textPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 32.sp, letterSpacing = 4.sp)
                     if (convoy?.isPinProtected == true) {
                         Text(strings.pinBadge(convoy.pinCode), color = p.amberTactical, fontWeight = FontWeight.Bold, fontSize = 18.sp)
@@ -702,6 +981,41 @@ fun ActiveRideScreen(
                     Text(strings.endConfirmKeepRiding, color = p.textPrimary, fontWeight = FontWeight.Bold)
                 }
             }
+        )
+    }
+}
+
+@Composable
+private fun RideTabChip(
+    modifier: Modifier = Modifier,
+    icon: KonvoxIconKind,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val p = LocalRiderPalette.current
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(11.dp))
+            .background(if (selected) p.accentPrimary else Color.Transparent)
+            .clickable { onClick() }
+            .padding(vertical = 10.dp, horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        KonvoxVectorIcon(
+            kind = icon,
+            tint = if (selected) p.heroOnAccent else p.textSecondary,
+            size = 15.dp
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = label,
+            color = if (selected) p.heroOnAccent else p.textSecondary,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 12.sp,
+            maxLines = 1,
+            softWrap = false
         )
     }
 }
@@ -772,8 +1086,9 @@ private fun SelfRiderRow(state: RideSessionUiState, strings: AppStrings) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                val speedSuffix = state.localGpsFix?.let { " • ${it.speedKmh.roundToInt()} km/h" } ?: ""
                 Text(
-                    text = if (state.isMicMuted) strings.notifMicMuted else "🎧 ${strings.gearActiveSuffix(state.activeAudioGear.shortBadge)}",
+                    text = if (state.isMicMuted) strings.notifMicMuted else "${strings.gearActiveSuffix(state.activeAudioGear.shortBadge)}$speedSuffix",
                     color = if (state.isMicMuted) p.dangerTactical else p.liveTactical,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold
@@ -787,10 +1102,11 @@ private fun SelfRiderRow(state: RideSessionUiState, strings: AppStrings) {
 }
 
 @Composable
-private fun PeerRiderRow(peer: RiderPeer, strings: AppStrings) {
+private fun PeerRiderRow(peer: RiderPeer, localFix: LocalGpsFix?, strings: AppStrings) {
     val p = LocalRiderPalette.current
     val isWaiting = peer.connectionState == PeerConnectionState.OUT_OF_RANGE_WAITING
     val isRelay = peer.connectionState == PeerConnectionState.RELAYED_MULTI_HOP
+    val isInternetOnly = peer.connectionState == PeerConnectionState.INTERNET_RELAY_ONLY
 
     val avatarColors = remember(peer.nodeId, p) {
         val idx = (abs(peer.nodeId.hashCode()) % (p.riderAvatarGradients.size - 1)) + 1
@@ -800,9 +1116,13 @@ private fun PeerRiderRow(peer: RiderPeer, strings: AppStrings) {
     val borderColor = when {
         peer.isSpeaking -> p.liveTactical
         isWaiting -> p.amberTactical.copy(alpha = 0.6f)
-        isRelay -> p.accentSlate.copy(alpha = 0.6f)
+        isInternetOnly || isRelay -> p.accentSlate.copy(alpha = 0.6f)
         else -> Color.Transparent
     }
+
+    val distBadge = if (localFix != null && peer.latitude != null && peer.longitude != null) {
+        " • ${GeoMath.formatDistance(GeoMath.haversineMeters(localFix.latitude, localFix.longitude, peer.latitude, peer.longitude))}"
+    } else ""
 
     Surface(
         color = if (isWaiting) p.bronzeSoftBg else p.cardElevated,
@@ -833,7 +1153,7 @@ private fun PeerRiderRow(peer: RiderPeer, strings: AppStrings) {
             Column(modifier = Modifier.weight(1f)) {
                 val title = if (peer.bikeLabel.isNotBlank()) "${peer.displayName} • ${peer.bikeLabel}" else peer.displayName
                 Text(
-                    text = title,
+                    text = "$title$distBadge",
                     color = p.textPrimary,
                     fontWeight = FontWeight.Bold,
                     fontSize = 14.sp,
@@ -841,20 +1161,22 @@ private fun PeerRiderRow(peer: RiderPeer, strings: AppStrings) {
                     overflow = TextOverflow.Ellipsis
                 )
 
-                val rttTag = if (peer.rttMs > 0 && !isWaiting) " • ${peer.rttMs}ms" else ""
+                val rttTag = if (peer.rttMs > 0 && !isWaiting && !isInternetOnly) " • ${peer.rttMs}ms" else ""
                 val hopDescription = when (peer.connectionState) {
-                    PeerConnectionState.DIRECT_1_HOP -> "● ${strings.direct1Hop(rttTag, peer.audioGear)}"
+                    PeerConnectionState.DIRECT_1_HOP -> strings.direct1Hop(rttTag, peer.audioGear)
                     PeerConnectionState.RELAYED_MULTI_HOP -> {
                         val via = peer.viaPeerName?.let { " via $it" } ?: ""
-                        "◆ ${strings.relayMultiHop(peer.hopCount, via, rttTag)}"
+                        strings.relayMultiHop(peer.hopCount, via, rttTag)
                     }
-                    PeerConnectionState.OUT_OF_RANGE_WAITING -> "⏳ ${strings.outOfRangeWaiting}"
+                    PeerConnectionState.INTERNET_RELAY_ONLY -> "${strings.internetRelayOnly} • ${peer.speedKmh.roundToInt()} km/h"
+                    PeerConnectionState.OUT_OF_RANGE_WAITING ->
+                        if (peer.isLastSeenPinFrozen) "${strings.outOfRangeWaiting} (${strings.lastSeenPinFrozen})" else strings.outOfRangeWaiting
                 }
                 Text(
                     text = hopDescription,
                     color = when {
                         isWaiting -> p.amberTactical
-                        isRelay -> p.accentSilver
+                        isInternetOnly || isRelay -> p.accentSilver
                         else -> p.liveTactical
                     },
                     fontSize = 11.sp,
@@ -865,7 +1187,7 @@ private fun PeerRiderRow(peer: RiderPeer, strings: AppStrings) {
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (peer.isMuted && !isWaiting) {
+                if (peer.isMuted && !isWaiting && !isInternetOnly) {
                     Icon(Icons.Rounded.MicOff, contentDescription = "Muted", tint = p.dangerTactical, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                 } else if (peer.isSpeaking) {
@@ -896,7 +1218,7 @@ private fun PeerRiderRow(peer: RiderPeer, strings: AppStrings) {
 @Composable
 private fun QuickAlertTile(
     modifier: Modifier = Modifier,
-    emoji: String,
+    iconKind: KonvoxIconKind,
     label: String,
     accent: Color,
     onClick: () -> Unit
@@ -918,8 +1240,8 @@ private fun QuickAlertTile(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
-            Text(text = emoji, fontSize = 16.sp)
-            Spacer(Modifier.width(6.dp))
+            KonvoxVectorIcon(kind = iconKind, tint = accent, size = 16.dp)
+            Spacer(Modifier.width(7.dp))
             Text(
                 text = label,
                 color = accent,

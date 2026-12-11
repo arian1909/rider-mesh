@@ -5,7 +5,7 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>$(DEVELOPMENT_LANGUAGE)</string>
     <key>CFBundleDisplayName</key>
-    <string>RiderMesh</string>
+    <string>KONVOX</string>
     <key>CFBundleExecutable</key>
     <string>$(EXECUTABLE_NAME)</string>
     <key>CFBundleIdentifier</key>
@@ -13,13 +13,24 @@
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>RiderMesh</string>
+    <string>KONVOX</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
     <string>$(MARKETING_VERSION)</string>
     <key>CFBundleVersion</key>
     <string>$(CURRENT_PROJECT_VERSION)</string>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>id.touring.ridermesh.auth</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>konvox</string>
+            </array>
+        </dict>
+    </array>
     <key>LSRequiresIPhoneOS</key>
     <true/>
     <key>UILaunchScreen</key>
@@ -33,15 +44,22 @@
         <string>audio</string>
         <string>bluetooth-central</string>
         <string>bluetooth-peripheral</string>
+        <string>location</string>
     </array>
     <key>NSMicrophoneUsageDescription</key>
-    <string>RiderMesh needs microphone access for 2-way open-mic touring intercom with automatic wind noise reduction.</string>
+    <string>KONVOX needs microphone access for 2-way open-mic touring intercom with automatic wind noise reduction.</string>
     <key>NSBluetoothAlwaysUsageDescription</key>
-    <string>RiderMesh uses Bluetooth LE to bridge offline voice mesh between iPhone and Android riders and route audio to AirPods/TWS.</string>
+    <string>KONVOX uses Bluetooth LE to bridge offline voice mesh between iPhone and Android riders and route audio to AirPods/TWS.</string>
     <key>NSBluetoothPeripheralUsageDescription</key>
-    <string>RiderMesh uses Bluetooth LE to advertise your convoy to nearby riders offline.</string>
+    <string>KONVOX uses Bluetooth LE to advertise your convoy to nearby riders offline.</string>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>RiderMesh uses offline local peer-to-peer Wi-Fi mesh to connect nearby riders with zero internet.</string>
+    <string>KONVOX uses offline local peer-to-peer Wi-Fi mesh to connect nearby riders with zero internet.</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>KONVOX uses GPS location to share your live convoy pin, distance, and road hazard alerts with teammates.</string>
+    <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+    <string>KONVOX keeps live convoy location and crash SOS protection active while riding with the screen locked.</string>
+    <key>NSMotionUsageDescription</key>
+    <string>KONVOX uses motion sensors to detect severe motorcycle impacts for automated crash SOS protection.</string>
     <key>NSBonjourServices</key>
     <array>
         <string>_ridermesh-mc._tcp</string>

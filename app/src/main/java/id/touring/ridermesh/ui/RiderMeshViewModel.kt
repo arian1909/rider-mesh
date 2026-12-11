@@ -15,11 +15,18 @@ import com.google.android.gms.nearby.connection.Strategy
 import id.touring.ridermesh.audio.ActiveAudioGear
 import id.touring.ridermesh.audio.AudioDeviceRouter
 import id.touring.ridermesh.audio.MotorcycleDspProcessor
+import id.touring.ridermesh.auth.AuthActionResult
+import id.touring.ridermesh.auth.AuthSession
+import id.touring.ridermesh.auth.RiderRegistrationProfile
+import id.touring.ridermesh.auth.SupabaseAuthClient
 import id.touring.ridermesh.mesh.BleL2capBridge
 import id.touring.ridermesh.mesh.NearbyMeshTransport
 import id.touring.ridermesh.model.ConvoyConfig
 import id.touring.ridermesh.model.DiscoveredConvoy
 import id.touring.ridermesh.model.QuickAlertType
+import id.touring.ridermesh.model.RiderStatusType
+import id.touring.ridermesh.model.WaypointCategory
+import id.touring.ridermesh.navigation.MapTileCacheManager
 import id.touring.ridermesh.system.MeshIntercomService
 import id.touring.ridermesh.system.ReadinessSnapshot
 import id.touring.ridermesh.system.RideSessionUiState
@@ -34,6 +41,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.random.Random
 
@@ -43,6 +51,7 @@ class RiderMeshViewModel(application: Application) : AndroidViewModel(applicatio
     val prefs = RiderPreferences(appContext)
     private val lobbyAudioRouter = AudioDeviceRouter(appContext)
     private val lobbyDsp = MotorcycleDspProcessor()
+    val tileCacheManager = MapTileCacheManager(appContext)
 
     val sessionState: StateFlow<RideSessionUiState> = MeshIntercomService.uiState
 
@@ -61,11 +70,46 @@ class RiderMeshViewModel(application: Application) : AndroidViewModel(applicatio
     private val _bikeLabel = MutableStateFlow(prefs.bikeLabel)
     val bikeLabel: StateFlow<String> = _bikeLabel.asStateFlow()
 
+    private val _bloodType = MutableStateFlow(prefs.bloodType)
+    val bloodType: StateFlow<String> = _bloodType.asStateFlow()
+
+    private val _emergencyContact = MutableStateFlow(prefs.emergencyContact)
+    val emergencyContact: StateFlow<String> = _emergencyContact.asStateFlow()
+
+    // Supabase Auth & Registration State
+    private val initialSession = prefs.loadAuthSession()
+    private val _isSignedIn = MutableStateFlow(initialSession != null)
+    val isSignedIn: StateFlow<Boolean> = _isSignedIn.asStateFlow()
+
+    private val _hasCompletedRegistration = MutableStateFlow(prefs.hasCompletedRegistration)
+    val hasCompletedRegistration: StateFlow<Boolean> = _hasCompletedRegistration.asStateFlow()
+
+    private val _isGuestMode = MutableStateFlow(prefs.isGuestMode)
+    val isGuestMode: StateFlow<Boolean> = _isGuestMode.asStateFlow()
+
+    private val _verifiedEmail = MutableStateFlow(initialSession?.email ?: "")
+    val verifiedEmail: StateFlow<String> = _verifiedEmail.asStateFlow()
+
+    private val _isAuthBusy = MutableStateFlow(false)
+    val isAuthBusy: StateFlow<Boolean> = _isAuthBusy.asStateFlow()
+
+    private val _awaitingOtpEmail = MutableStateFlow<String?>(null)
+    val awaitingOtpEmail: StateFlow<String?> = _awaitingOtpEmail.asStateFlow()
+
+    private val _googleProviderEnabled = MutableStateFlow<Boolean?>(null)
+    val googleProviderEnabled: StateFlow<Boolean?> = _googleProviderEnabled.asStateFlow()
+
+    private val _authErrorMessage = MutableStateFlow<String?>(null)
+    val authErrorMessage: StateFlow<String?> = _authErrorMessage.asStateFlow()
+
     private val _voiceAlertsEnabled = MutableStateFlow(prefs.voiceAlertsEnabled)
     val voiceAlertsEnabled: StateFlow<Boolean> = _voiceAlertsEnabled.asStateFlow()
 
     private val _twsMuteEnabled = MutableStateFlow(prefs.twsButtonMuteEnabled)
     val twsMuteEnabled: StateFlow<Boolean> = _twsMuteEnabled.asStateFlow()
+
+    private val _crashDetectionEnabled = MutableStateFlow(prefs.crashDetectionEnabled)
+    val crashDetectionEnabled: StateFlow<Boolean> = _crashDetectionEnabled.asStateFlow()
 
     private val _hasDismissedOemHint = MutableStateFlow(prefs.hasDismissedOemHint)
     val hasDismissedOemHint: StateFlow<Boolean> = _hasDismissedOemHint.asStateFlow()
@@ -87,20 +131,34 @@ class RiderMeshViewModel(application: Application) : AndroidViewModel(applicatio
     private val _lobbyDiscoveredConvoys = MutableStateFlow<List<DiscoveredConvoy>>(emptyList())
     val lobbyDiscoveredConvoys: StateFlow<List<DiscoveredConvoy>> = _lobbyDiscoveredConvoys.asStateFlow()
 
+    private val _tileCacheRevision = MutableStateFlow(0)
+    val tileCacheRevision: StateFlow<Int> = _tileCacheRevision.asStateFlow()
+
+    private val _isCachingArea = MutableStateFlow(false)
+    val isCachingArea: StateFlow<Boolean> = _isCachingArea.asStateFlow()
+
+    private val _cacheDone = MutableStateFlow(0)
+    val cacheDone: StateFlow<Int> = _cacheDone.asStateFlow()
+
+    private val _cacheTotal = MutableStateFlow(0)
+    val cacheTotal: StateFlow<Int> = _cacheTotal.asStateFlow()
+
     private val _isLobbyScanning = MutableStateFlow(false)
 
     private var micPreviewJob: Job? = null
     private val lobbySeenMap = ConcurrentHashMap<String, DiscoveredConvoy>()
     private val connectionsClient by lazy { Nearby.getConnectionsClient(appContext) }
-    private val lobbyBleBridge by lazy {
-        BleL2capBridge(appContext, prefs.nodeId)
-    }
+    private val lobbyBleBridge by lazy { BleL2capBridge(appContext, prefs.nodeId) }
 
     init {
         viewModelScope.launch {
             lobbyBleBridge.discoveredConvoys.collect {
                 publishLobbyConvoys()
             }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val googleOk = SupabaseAuthClient.isGoogleProviderEnabled()
+            _googleProviderEnabled.value = googleOk
         }
     }
 
@@ -129,6 +187,160 @@ class RiderMeshViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun startGoogleSsoUrl(): String? {
+        _authErrorMessage.value = null
+        if (_googleProviderEnabled.value == false) {
+            return null
+        }
+        val verifier = SupabaseAuthClient.generateCodeVerifier()
+        prefs.pendingPkceVerifier = verifier
+        val challenge = SupabaseAuthClient.computeS256Challenge(verifier)
+        return SupabaseAuthClient.buildGooglePkceAuthorizeUrl(challenge)
+    }
+
+    fun markGoogleSsoUnavailableHint(msg: String) {
+        _googleProviderEnabled.value = false
+        _authErrorMessage.value = msg
+    }
+
+    fun handleAuthDeepLinkCallback(callbackUri: String) {
+        val code = SupabaseAuthClient.extractAuthCodeFromCallback(callbackUri) ?: return
+        val verifier = prefs.pendingPkceVerifier ?: return
+        prefs.pendingPkceVerifier = null
+        _isAuthBusy.value = true
+        _authErrorMessage.value = null
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = SupabaseAuthClient.exchangePkceCode(code, verifier)
+            processAuthResult(result)
+        }
+    }
+
+    fun signInWithEmail(email: String, password: String) {
+        _isAuthBusy.value = true
+        _authErrorMessage.value = null
+        viewModelScope.launch(Dispatchers.IO) {
+            val res = SupabaseAuthClient.signInWithEmailPassword(email, password)
+            processAuthResult(res)
+        }
+    }
+
+    fun signUpWithEmail(email: String, password: String) {
+        _isAuthBusy.value = true
+        _authErrorMessage.value = null
+        viewModelScope.launch(Dispatchers.IO) {
+            val res = SupabaseAuthClient.signUpWithEmailPassword(email, password)
+            processAuthResult(res)
+        }
+    }
+
+    fun verifyOtp(email: String, code: String) {
+        _isAuthBusy.value = true
+        _authErrorMessage.value = null
+        viewModelScope.launch(Dispatchers.IO) {
+            val res = SupabaseAuthClient.verifyEmailOtp(email, code)
+            processAuthResult(res)
+        }
+    }
+
+    fun cancelOtpFlow() {
+        _awaitingOtpEmail.value = null
+        _authErrorMessage.value = null
+    }
+
+    fun continueAsOfflineGuest() {
+        prefs.isGuestMode = true
+        _isGuestMode.value = true
+        _authErrorMessage.value = null
+    }
+
+    fun saveRegistrationForm(name: String, bike: String, bloodType: String, emergencyContact: String) {
+        val cleanName = name.trim().ifBlank { "Rider" }
+        val cleanBike = bike.trim()
+        val cleanBlood = bloodType.trim().ifBlank { "-" }
+        val cleanEmergency = emergencyContact.trim()
+
+        val session = prefs.loadAuthSession()
+        val profile = RiderRegistrationProfile(
+            userId = session?.userId ?: "guest-${prefs.nodeId}",
+            email = session?.email ?: "",
+            displayName = cleanName,
+            bikeModel = cleanBike,
+            bloodType = cleanBlood,
+            emergencyContact = cleanEmergency,
+            authProvider = session?.authProvider ?: "offline_guest"
+        )
+
+        prefs.saveRegistrationProfile(profile)
+        _riderName.value = cleanName
+        _bikeLabel.value = cleanBike
+        _bloodType.value = cleanBlood
+        _emergencyContact.value = cleanEmergency
+        _hasCompletedRegistration.value = true
+        MeshIntercomService.updateRiderIdentity(cleanName, cleanBike)
+
+        if (session != null) {
+            _isAuthBusy.value = true
+            viewModelScope.launch(Dispatchers.IO) {
+                SupabaseAuthClient.upsertRiderProfile(profile, session.accessToken)
+                _isAuthBusy.value = false
+            }
+        }
+    }
+
+    fun openEditRegistration() {
+        _hasCompletedRegistration.value = false
+    }
+
+    fun signOutAccount() {
+        stopActiveRide()
+        prefs.clearAuthAndRegistration()
+        _isSignedIn.value = false
+        _hasCompletedRegistration.value = false
+        _isGuestMode.value = false
+        _verifiedEmail.value = ""
+        _awaitingOtpEmail.value = null
+    }
+
+    private suspend fun processAuthResult(result: AuthActionResult<AuthSession>) {
+        when (result) {
+            is AuthActionResult.Success -> {
+                val session = result.data
+                prefs.saveAuthSession(session)
+                val cloudProfile = withContext(Dispatchers.IO) {
+                    SupabaseAuthClient.fetchRiderProfile(session.userId, session.accessToken)
+                }
+                if (cloudProfile != null && cloudProfile.displayName.isNotBlank()) {
+                    prefs.saveRegistrationProfile(cloudProfile)
+                    _riderName.value = cloudProfile.displayName
+                    _bikeLabel.value = cloudProfile.bikeModel
+                    _bloodType.value = cloudProfile.bloodType
+                    _emergencyContact.value = cloudProfile.emergencyContact
+                    _hasCompletedRegistration.value = true
+                    MeshIntercomService.updateRiderIdentity(cloudProfile.displayName, cloudProfile.bikeModel)
+                } else {
+                    val suggested = session.email.substringBefore("@").take(16).ifBlank { prefs.riderName }
+                    _riderName.value = suggested
+                    _hasCompletedRegistration.value = false
+                }
+                _verifiedEmail.value = session.email
+                _awaitingOtpEmail.value = null
+                _isGuestMode.value = false
+                _isSignedIn.value = true
+                _isAuthBusy.value = false
+            }
+
+            is AuthActionResult.NeedsOtpConfirmation -> {
+                _awaitingOtpEmail.value = result.email
+                _isAuthBusy.value = false
+            }
+
+            is AuthActionResult.Failure -> {
+                _authErrorMessage.value = result.message
+                _isAuthBusy.value = false
+            }
+        }
+    }
+
     fun refreshSystemReadiness() {
         val snap = SystemReadinessManager.inspect(appContext)
         _readiness.value = snap
@@ -139,11 +351,7 @@ class RiderMeshViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun toggleLanguage() {
-        val next = if (_language.value == AppLanguage.INDONESIAN) {
-            AppLanguage.ENGLISH
-        } else {
-            AppLanguage.INDONESIAN
-        }
+        val next = if (_language.value == AppLanguage.INDONESIAN) AppLanguage.ENGLISH else AppLanguage.INDONESIAN
         setLanguage(next)
     }
 
@@ -154,8 +362,7 @@ class RiderMeshViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun cycleThemeMode() {
-        val next = _themeMode.value.next()
-        setThemeMode(next)
+        setThemeMode(_themeMode.value.next())
     }
 
     fun setThemeMode(mode: AppThemeMode) {
@@ -164,11 +371,25 @@ class RiderMeshViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun updateProfile(newName: String, newBike: String) {
-        _riderName.value = newName
-        _bikeLabel.value = newBike
-        prefs.riderName = newName
-        prefs.bikeLabel = newBike
-        MeshIntercomService.updateRiderIdentity(prefs.riderName, prefs.bikeLabel)
+        val session = prefs.loadAuthSession()
+        val profile = RiderRegistrationProfile(
+            userId = session?.userId ?: "guest-${prefs.nodeId}",
+            email = session?.email ?: "",
+            displayName = newName.trim().ifBlank { "Rider" },
+            bikeModel = newBike.trim(),
+            bloodType = _bloodType.value,
+            emergencyContact = _emergencyContact.value,
+            authProvider = session?.authProvider ?: "offline_guest"
+        )
+        prefs.saveRegistrationProfile(profile)
+        _riderName.value = profile.displayName
+        _bikeLabel.value = profile.bikeModel
+        MeshIntercomService.updateRiderIdentity(profile.displayName, profile.bikeModel)
+        if (session != null) {
+            viewModelScope.launch(Dispatchers.IO) {
+                SupabaseAuthClient.upsertRiderProfile(profile, session.accessToken)
+            }
+        }
     }
 
     fun setVoiceAlerts(enabled: Boolean) {
@@ -183,9 +404,37 @@ class RiderMeshViewModel(application: Application) : AndroidViewModel(applicatio
         MeshIntercomService.updateTwsButtonMuteEnabled(enabled)
     }
 
+    fun setCrashDetection(enabled: Boolean) {
+        _crashDetectionEnabled.value = enabled
+        prefs.crashDetectionEnabled = enabled
+        MeshIntercomService.updateCrashDetectionEnabled(enabled)
+    }
+
     fun dismissOemHint() {
         _hasDismissedOemHint.value = true
         prefs.hasDismissedOemHint = true
+    }
+
+    fun notifyTileReady() {
+        _tileCacheRevision.value = _tileCacheRevision.value + 1
+    }
+
+    fun prefetchMapArea(lat: Double, lon: Double, isDark: Boolean) {
+        if (_isCachingArea.value) return
+        _isCachingArea.value = true
+        tileCacheManager.prefetchAreaAround(
+            latitude = lat,
+            longitude = lon,
+            isDark = isDark,
+            onProgress = { done, total ->
+                _cacheDone.value = done
+                _cacheTotal.value = total
+            },
+            onFinished = {
+                _isCachingArea.value = false
+                notifyTileReady()
+            }
+        )
     }
 
     fun startPassiveLobbyDiscovery() {
@@ -314,7 +563,9 @@ class RiderMeshViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun stopActiveRide() {
-        MeshIntercomService.stopRide(appContext)
+        if (sessionState.value.isRideActive) {
+            MeshIntercomService.stopRide(appContext)
+        }
         refreshSystemReadiness()
     }
 
@@ -324,6 +575,22 @@ class RiderMeshViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun sendQuickAlert(type: QuickAlertType) {
         MeshIntercomService.sendQuickAlert(type)
+    }
+
+    fun dropWaypoint(category: WaypointCategory) {
+        MeshIntercomService.dropWaypoint(category)
+    }
+
+    fun sendRiderStatus(status: RiderStatusType) {
+        MeshIntercomService.sendRiderStatus(status)
+    }
+
+    fun cancelCrashCountdown() {
+        MeshIntercomService.cancelCrashCountdown()
+    }
+
+    fun triggerManualSos() {
+        MeshIntercomService.triggerManualSos()
     }
 
     private fun publishLobbyConvoys() {
@@ -343,6 +610,7 @@ class RiderMeshViewModel(application: Application) : AndroidViewModel(applicatio
     override fun onCleared() {
         stopLobbyMicPreview()
         stopPassiveLobbyDiscovery()
+        tileCacheManager.destroy()
         lobbyBleBridge.destroy()
         lobbyAudioRouter.destroy()
         super.onCleared()
