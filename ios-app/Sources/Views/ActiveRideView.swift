@@ -28,10 +28,8 @@ struct ActiveRideView: View {
 
             ScrollView {
                 VStack(spacing: 14) {
-                    // 1. Cockpit Header
                     headerCard
 
-                    // 2. Quick Alert Banner
                     if let alert = viewModel.latestQuickAlert {
                         Button {
                             viewModel.dismissAlertBanner()
@@ -40,39 +38,32 @@ struct ActiveRideView: View {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text("\(alert.alertType.emoji) \(alert.senderName.uppercased())")
                                         .font(.caption.bold())
-                                        .foregroundColor(.white.opacity(0.9))
+                                        .foregroundColor(palette.amberTactical)
                                     Text("\(alert.senderName) \(alert.alertType.spokenAnnouncement(s))!")
                                         .font(.subheadline.bold())
-                                        .foregroundColor(.white)
+                                        .foregroundColor(palette.textPrimary)
                                 }
                                 Spacer()
                                 Text("\(s.closeBtn) ✕")
                                     .font(.caption.bold())
-                                    .foregroundColor(.white)
+                                    .foregroundColor(palette.textPrimary)
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 6)
-                                    .background(Color.black.opacity(0.25))
-                                    .cornerRadius(10)
+                                    .background(palette.cardSurface)
+                                    .cornerRadius(9)
                             }
-                            .padding(16)
-                            .background(LinearGradient(colors: [palette.brandOrange, palette.brandCrimson], startPoint: .leading, endPoint: .trailing))
-                            .cornerRadius(20)
+                            .padding(15)
+                            .background(palette.bronzeSoftBg)
+                            .cornerRadius(18)
+                            .overlay(RoundedRectangle(cornerRadius: 18).stroke(palette.amberTactical, lineWidth: 1.5))
                         }
                     }
 
-                    // 3. Giant Open-Mic / Mute Cockpit Orb
                     openMicCockpitCard
-
-                    // 4. Active Convoy Telemetry Roster
                     rosterCard
-
-                    // 5. Color-Coded 1-Tap Quick Voice Signals
                     quickAlertsCard
-
-                    // 6. Voice & Headset Options
                     optionsCard
 
-                    // 7. Recent Log
                     if !viewModel.recentEvents.isEmpty {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(s.meshActivityLogTitle)
@@ -91,7 +82,6 @@ struct ActiveRideView: View {
                         .overlay(RoundedRectangle(cornerRadius: 16).stroke(palette.cardBorder, lineWidth: 1))
                     }
 
-                    // 8. End Ride Button
                     Button {
                         showStopConfirm = true
                     } label: {
@@ -99,10 +89,10 @@ struct ActiveRideView: View {
                             Image(systemName: "phone.down.fill")
                             Text(s.endTouringBtn).font(.subheadline.bold())
                         }
-                        .foregroundColor(palette.dangerRed)
+                        .foregroundColor(palette.dangerTactical)
                         .frame(maxWidth: .infinity)
                         .frame(height: 52)
-                        .overlay(RoundedRectangle(cornerRadius: 18).stroke(palette.dangerRed, lineWidth: 1.5))
+                        .overlay(RoundedRectangle(cornerRadius: 16).stroke(palette.dangerTactical, lineWidth: 1.5))
                     }
                 }
                 .padding(.horizontal, 16)
@@ -125,8 +115,8 @@ struct ActiveRideView: View {
                     .font(.title3.bold())
                     .foregroundColor(.white)
                     .frame(width: 42, height: 42)
-                    .background(palette.radarAccentGradient)
-                    .cornerRadius(13)
+                    .background(palette.silverPillGradient)
+                    .cornerRadius(12)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(viewModel.activeConvoy?.convoyName ?? "RiderMesh")
@@ -138,13 +128,11 @@ struct ActiveRideView: View {
                         : s.noPinBadge
                     Text("\(s.codePrefix) \(viewModel.activeConvoy?.convoyId ?? "-") • \(pinLabel)")
                         .font(.caption.bold())
-                        .foregroundColor(palette.electricCyan)
+                        .foregroundColor(palette.accentSilver)
                 }
                 Spacer()
 
-                Button {
-                    viewModel.toggleLanguage()
-                } label: {
+                Button { viewModel.toggleLanguage() } label: {
                     Text(viewModel.language.shortLabel)
                         .font(.caption.bold())
                         .foregroundColor(palette.textPrimary)
@@ -154,24 +142,20 @@ struct ActiveRideView: View {
                         .cornerRadius(10)
                 }
 
-                Button {
-                    viewModel.cycleThemeMode()
-                } label: {
+                Button { viewModel.cycleThemeMode() } label: {
                     let icon = viewModel.themeMode == .system ? "circle.lefthalf.filled" : (viewModel.themeMode == .light ? "sun.max.fill" : "moon.fill")
                     Image(systemName: icon)
-                        .foregroundColor(palette.brandOrange)
+                        .foregroundColor(palette.accentSilver)
                         .frame(width: 36, height: 36)
                         .background(palette.cardElevated)
                         .cornerRadius(10)
                 }
 
-                Button {
-                    showQrSheet = true
-                } label: {
+                Button { showQrSheet = true } label: {
                     Image(systemName: "qrcode")
-                        .foregroundColor(palette.electricBlue)
+                        .foregroundColor(palette.textPrimary)
                         .frame(width: 36, height: 36)
-                        .background(palette.blueSoftBg)
+                        .background(palette.silverSoftBg)
                         .cornerRadius(10)
                 }
             }
@@ -181,28 +165,28 @@ struct ActiveRideView: View {
                     Image(systemName: "headphones").font(.caption2)
                     Text(viewModel.audioGear.shortBadge).font(.caption2.bold())
                 }
-                .foregroundColor(palette.liveEmerald)
+                .foregroundColor(palette.liveTactical)
                 .padding(.horizontal, 9)
                 .padding(.vertical, 5)
-                .background(palette.emeraldSoftBg)
+                .background(palette.tacticalGreenBg)
                 .cornerRadius(9)
 
                 HStack(spacing: 4) {
                     Image(systemName: "sparkles").font(.caption2)
                     Text(s.autoNoiseBadge).font(.caption2.bold()).lineLimit(1)
                 }
-                .foregroundColor(palette.vividViolet)
+                .foregroundColor(palette.textSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 9)
                 .padding(.vertical, 5)
-                .background(palette.violetSoftBg)
+                .background(palette.slateSoftBg)
                 .cornerRadius(9)
             }
         }
         .padding(14)
         .background(palette.cardSurface)
-        .cornerRadius(22)
-        .overlay(RoundedRectangle(cornerRadius: 22).stroke(palette.cardBorder, lineWidth: 1))
+        .cornerRadius(20)
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(palette.cardBorder, lineWidth: 1))
     }
 
     private var openMicCockpitCard: some View {
@@ -212,14 +196,22 @@ struct ActiveRideView: View {
             VStack(spacing: 12) {
                 ZStack {
                     Circle()
-                        .fill(Color.white.opacity(viewModel.isTransmittingVoice ? 0.28 : 0.14))
+                        .fill(
+                            viewModel.isMicMuted
+                                ? palette.dangerTactical.opacity(0.22)
+                                : (viewModel.isTransmittingVoice ? palette.liveTactical.opacity(0.25) : Color.white.opacity(0.08))
+                        )
                         .frame(width: 88, height: 88)
                     Circle()
-                        .fill(Color.white.opacity(0.22))
+                        .fill(Color.white.opacity(0.14))
                         .frame(width: 68, height: 68)
                     Image(systemName: viewModel.isMicMuted ? "mic.slash.fill" : "mic.fill")
                         .font(.system(size: 30, weight: .bold))
-                        .foregroundColor(.white)
+                        .foregroundColor(
+                            viewModel.isMicMuted
+                                ? Color(hex: 0xFCA5A5)
+                                : (viewModel.isTransmittingVoice ? Color(hex: 0x6EE7B7) : Color(hex: 0xE5E7EB))
+                        )
                 }
 
                 Text(
@@ -232,14 +224,21 @@ struct ActiveRideView: View {
 
                 Text(viewModel.isMicMuted ? s.micMutedHint : s.micOpenHint)
                     .font(.caption)
-                    .foregroundColor(.white.opacity(0.9))
+                    .foregroundColor(Color(hex: 0xD1D5DB))
                     .multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 22)
             .padding(.horizontal, 16)
             .background(viewModel.isMicMuted ? palette.mutedMicGradient : palette.activeMicGradient)
-            .cornerRadius(26)
+            .cornerRadius(24)
+            .overlay(
+                RoundedRectangle(cornerRadius: 24)
+                    .stroke(
+                        viewModel.isMicMuted ? palette.dangerTactical : (viewModel.isTransmittingVoice ? palette.liveTactical : palette.cardBorder),
+                        lineWidth: 1.5
+                    )
+            )
         }
     }
 
@@ -253,15 +252,14 @@ struct ActiveRideView: View {
                 if waitingCount > 0 {
                     Text(s.laggingCountBadge(waitingCount))
                         .font(.caption2.bold())
-                        .foregroundColor(palette.amberAlert)
+                        .foregroundColor(palette.amberTactical)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .background(palette.orangeSoftBg)
+                        .background(palette.bronzeSoftBg)
                         .cornerRadius(8)
                 }
             }
 
-            // Self row
             HStack(spacing: 12) {
                 Text(String(viewModel.riderName.prefix(1)).uppercased())
                     .font(.subheadline.bold())
@@ -277,13 +275,13 @@ struct ActiveRideView: View {
                         .foregroundColor(palette.textPrimary)
                     Text(viewModel.isMicMuted ? s.micMutedTitle : "🎧 \(viewModel.audioGear.shortBadge)")
                         .font(.caption2.bold())
-                        .foregroundColor(viewModel.isMicMuted ? palette.dangerRed : palette.liveEmerald)
+                        .foregroundColor(viewModel.isMicMuted ? palette.dangerTactical : palette.liveTactical)
                 }
                 Spacer()
             }
             .padding(12)
             .background(palette.cardElevated)
-            .cornerRadius(15)
+            .cornerRadius(14)
 
             if viewModel.peers.isEmpty {
                 Text(s.waitingFriendsEmpty(viewModel.activeConvoy?.convoyName ?? "RiderMesh"))
@@ -293,17 +291,17 @@ struct ActiveRideView: View {
                     .frame(maxWidth: .infinity)
                     .padding(16)
                     .background(palette.cardElevated)
-                    .cornerRadius(15)
+                    .cornerRadius(14)
             } else {
                 ForEach(viewModel.peers) { peer in
                     peerRow(peer)
                 }
             }
         }
-        .padding(16)
+        .padding(15)
         .background(palette.cardSurface)
-        .cornerRadius(22)
-        .overlay(RoundedRectangle(cornerRadius: 22).stroke(palette.cardBorder, lineWidth: 1))
+        .cornerRadius(20)
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(palette.cardBorder, lineWidth: 1))
     }
 
     private func peerRow(_ peer: RiderPeer) -> some View {
@@ -318,7 +316,7 @@ struct ActiveRideView: View {
                 .frame(width: 38, height: 38)
                 .background(
                     LinearGradient(
-                        colors: isWaiting ? [palette.amberAlert, palette.brandOrange] : RiderPalette.avatarGradients[gradIdx],
+                        colors: RiderPalette.avatarGradients[gradIdx],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     )
@@ -332,31 +330,31 @@ struct ActiveRideView: View {
                 let rttTag = (peer.rttMs > 0 && !isWaiting) ? " • \(peer.rttMs)ms" : ""
                 let desc: String = {
                     switch peer.connectionState {
-                    case .direct1Hop: return "🟢 \(s.direct1Hop(rttTag, peer.audioGear))"
+                    case .direct1Hop: return "● \(s.direct1Hop(rttTag, peer.audioGear))"
                     case .relayedMultiHop:
                         let via = peer.viaPeerName.map { " via \($0)" } ?? ""
-                        return "🔵 \(s.relayMultiHop(peer.hopCount, via, rttTag))"
+                        return "◆ \(s.relayMultiHop(peer.hopCount, via, rttTag))"
                     case .outOfRangeWaiting: return "⏳ \(s.outOfRangeWaiting)"
                     }
                 }()
                 Text(desc)
                     .font(.caption2.bold())
-                    .foregroundColor(isWaiting ? palette.amberAlert : (isRelay ? palette.electricCyan : palette.liveEmerald))
+                    .foregroundColor(isWaiting ? palette.amberTactical : (isRelay ? palette.accentSilver : palette.liveTactical))
                     .lineLimit(1)
             }
             Spacer()
             if !isWaiting {
                 Text("\(peer.batteryPercent)%")
                     .font(.caption2)
-                    .foregroundColor(peer.batteryPercent <= 20 ? palette.dangerRed : palette.textSecondary)
+                    .foregroundColor(peer.batteryPercent <= 20 ? palette.dangerTactical : palette.textSecondary)
             }
         }
         .padding(12)
-        .background(isWaiting ? palette.orangeSoftBg : palette.cardElevated)
-        .cornerRadius(15)
+        .background(isWaiting ? palette.bronzeSoftBg : palette.cardElevated)
+        .cornerRadius(14)
         .overlay(
-            RoundedRectangle(cornerRadius: 15)
-                .stroke(peer.isSpeaking ? palette.liveEmerald : (isWaiting ? palette.amberAlert.opacity(0.5) : Color.clear), lineWidth: 1.5)
+            RoundedRectangle(cornerRadius: 14)
+                .stroke(peer.isSpeaking ? palette.liveTactical : (isWaiting ? palette.amberTactical.opacity(0.5) : Color.clear), lineWidth: 1.5)
         )
     }
 
@@ -366,21 +364,21 @@ struct ActiveRideView: View {
                 .font(.caption.bold())
                 .foregroundColor(palette.textSecondary)
             HStack(spacing: 10) {
-                alertButton(.waitForMe, accent: palette.amberAlert, softBg: palette.orangeSoftBg)
-                alertButton(.hazardAhead, accent: palette.brandCrimson, softBg: palette.dangerSoftBg)
+                alertButton(.waitForMe, accent: palette.amberTactical)
+                alertButton(.hazardAhead, accent: palette.dangerTactical)
             }
             HStack(spacing: 10) {
-                alertButton(.needFuel, accent: palette.electricBlue, softBg: palette.blueSoftBg)
-                alertButton(.pullOver, accent: palette.vividViolet, softBg: palette.violetSoftBg)
+                alertButton(.needFuel, accent: palette.textPrimary)
+                alertButton(.pullOver, accent: palette.textPrimary)
             }
         }
-        .padding(15)
+        .padding(14)
         .background(palette.cardSurface)
-        .cornerRadius(22)
-        .overlay(RoundedRectangle(cornerRadius: 22).stroke(palette.cardBorder, lineWidth: 1))
+        .cornerRadius(20)
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(palette.cardBorder, lineWidth: 1))
     }
 
-    private func alertButton(_ type: QuickAlertType, accent: Color, softBg: Color) -> some View {
+    private func alertButton(_ type: QuickAlertType, accent: Color) -> some View {
         Button {
             viewModel.sendQuickAlert(type)
         } label: {
@@ -393,9 +391,9 @@ struct ActiveRideView: View {
             }
             .frame(maxWidth: .infinity)
             .frame(height: 50)
-            .background(softBg)
-            .cornerRadius(14)
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(accent.opacity(0.45), lineWidth: 1))
+            .background(palette.cardElevated)
+            .cornerRadius(13)
+            .overlay(RoundedRectangle(cornerRadius: 13).stroke(palette.cardBorder, lineWidth: 1))
         }
     }
 
@@ -405,7 +403,7 @@ struct ActiveRideView: View {
                 withAnimation { showOptions.toggle() }
             } label: {
                 HStack {
-                    Image(systemName: "slider.horizontal.3").foregroundColor(palette.vividViolet)
+                    Image(systemName: "slider.horizontal.3").foregroundColor(palette.accentSilver)
                     Text(s.rideOptionsTitle).font(.subheadline.bold()).foregroundColor(palette.textPrimary)
                     Spacer()
                     Image(systemName: showOptions ? "chevron.up" : "chevron.down").foregroundColor(palette.textSecondary)
@@ -429,10 +427,10 @@ struct ActiveRideView: View {
                 .padding(.top, 12)
             }
         }
-        .padding(15)
+        .padding(14)
         .background(palette.cardSurface)
-        .cornerRadius(22)
-        .overlay(RoundedRectangle(cornerRadius: 22).stroke(palette.cardBorder, lineWidth: 1))
+        .cornerRadius(20)
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(palette.cardBorder, lineWidth: 1))
     }
 
     private var qrInviteSheet: some View {
@@ -444,7 +442,7 @@ struct ActiveRideView: View {
                     .multilineTextAlignment(.center)
                 Text(viewModel.activeConvoy?.convoyId ?? "-")
                     .font(.system(size: 36, weight: .heavy))
-                    .foregroundColor(palette.electricBlue)
+                    .foregroundColor(palette.textPrimary)
                 if let convoy = viewModel.activeConvoy, let qr = generateQrImage(convoy.toQrPayload()) {
                     Image(uiImage: qr)
                         .interpolation(.none)
@@ -457,9 +455,7 @@ struct ActiveRideView: View {
             .padding(24)
             .navigationTitle(s.inviteQrTitle)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(s.closeBtn) { showQrSheet = false }
-                }
+                ToolbarItem(placement: .confirmationAction) { Button(s.closeBtn) { showQrSheet = false } }
             }
         }
     }

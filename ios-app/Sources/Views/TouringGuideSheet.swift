@@ -9,43 +9,43 @@ struct TouringGuideSheet: View {
         ZStack {
             palette.bgCanvas.ignoresSafeArea()
             ScrollView {
-                VStack(spacing: 14) {
+                VStack(spacing: 13) {
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(strings.guideTitle)
                                 .font(.title2.bold())
-                                .foregroundColor(.white)
+                                .foregroundColor(palette.heroOnAccent)
                             Text(strings.guideSubtitle)
                                 .font(.caption)
-                                .foregroundColor(.white.opacity(0.9))
+                                .foregroundColor(palette.heroOnAccent.opacity(0.85))
                         }
                         Spacer()
                         Button(action: onDismiss) {
                             Image(systemName: "xmark")
                                 .font(.body.bold())
-                                .foregroundColor(.white)
+                                .foregroundColor(palette.heroOnAccent)
                                 .padding(10)
-                                .background(Color.black.opacity(0.25))
+                                .background(palette.heroOnAccent.opacity(0.14))
                                 .clipShape(Circle())
                         }
                     }
                     .padding(18)
                     .background(palette.heroCtaGradient)
-                    .cornerRadius(22)
+                    .cornerRadius(20)
 
-                    stepCard("1", icon: "headphones", accent: palette.liveEmerald, softBg: palette.emeraldSoftBg, title: strings.guideStep1Title, body: strings.guideStep1Body)
-                    stepCard("2", icon: "sparkles", accent: palette.electricBlue, softBg: palette.blueSoftBg, title: strings.guideStep2Title, body: strings.guideStep2Body)
-                    stepCard("3", icon: "point.3.connected.trianglepath.dotted", accent: palette.vividViolet, softBg: palette.violetSoftBg, title: strings.guideStep3Title, body: strings.guideStep3Body)
-                    stepCard("4", icon: "iphone", accent: palette.brandOrange, softBg: palette.orangeSoftBg, title: strings.guideStep4Title, body: strings.guideStep4Body)
+                    stepCard("1", icon: "headphones", accent: palette.liveTactical, softBg: palette.tacticalGreenBg, title: strings.guideStep1Title, body: strings.guideStep1Body)
+                    stepCard("2", icon: "sparkles", accent: palette.accentPrimary, softBg: palette.silverSoftBg, title: strings.guideStep2Title, body: strings.guideStep2Body)
+                    stepCard("3", icon: "point.3.connected.trianglepath.dotted", accent: palette.accentSlate, softBg: palette.slateSoftBg, title: strings.guideStep3Title, body: strings.guideStep3Body)
+                    stepCard("4", icon: "iphone", accent: palette.amberTactical, softBg: palette.bronzeSoftBg, title: strings.guideStep4Title, body: strings.guideStep4Body)
 
                     Button(action: onDismiss) {
                         Text(strings.guideGotItBtn)
                             .font(.headline.bold())
-                            .foregroundColor(.white)
+                            .foregroundColor(palette.heroOnAccent)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 15)
-                            .background(LinearGradient(colors: [palette.electricBlue, palette.vividViolet], startPoint: .leading, endPoint: .trailing))
-                            .cornerRadius(16)
+                            .background(palette.accentPrimary)
+                            .cornerRadius(15)
                     }
                     .padding(.top, 6)
                 }
@@ -81,7 +81,7 @@ struct TouringGuideSheet: View {
         }
         .padding(14)
         .background(palette.cardSurface)
-        .cornerRadius(18)
-        .overlay(RoundedRectangle(cornerRadius: 18).stroke(palette.cardBorder, lineWidth: 1))
+        .cornerRadius(16)
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(palette.cardBorder, lineWidth: 1))
     }
 }

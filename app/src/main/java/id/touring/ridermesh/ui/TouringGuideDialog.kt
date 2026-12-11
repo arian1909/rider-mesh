@@ -35,7 +35,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -66,7 +65,7 @@ fun TouringGuideDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp),
-            shape = RoundedCornerShape(28.dp),
+            shape = RoundedCornerShape(24.dp),
             color = p.bgCanvas,
             border = BorderStroke(1.dp, p.cardBorder)
         ) {
@@ -74,13 +73,12 @@ fun TouringGuideDialog(
                 modifier = Modifier
                     .padding(20.dp)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Colorful Gradient Header Banner
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
+                        .clip(RoundedCornerShape(18.dp))
                         .background(p.heroCtaGradient)
                         .padding(16.dp)
                 ) {
@@ -92,93 +90,57 @@ fun TouringGuideDialog(
                             Text(
                                 text = strings.guideTitle,
                                 fontWeight = FontWeight.ExtraBold,
-                                fontSize = 20.sp,
-                                color = Color.White
+                                fontSize = 19.sp,
+                                color = p.heroOnAccent
                             )
                             Spacer(Modifier.height(2.dp))
                             Text(
                                 text = strings.guideSubtitle,
                                 fontSize = 12.sp,
-                                color = Color.White.copy(alpha = 0.9f)
+                                color = p.heroOnAccent.copy(alpha = 0.85f)
                             )
                         }
                         IconButton(
                             onClick = onDismiss,
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(34.dp)
                                 .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.22f))
+                                .background(p.heroOnAccent.copy(alpha = 0.14f))
                         ) {
-                            Icon(Icons.Rounded.Close, contentDescription = strings.closeBtn, tint = Color.White)
+                            Icon(Icons.Rounded.Close, contentDescription = strings.closeBtn, tint = p.heroOnAccent)
                         }
                     }
                 }
 
-                GuideStepCard(
-                    stepNumber = "1",
-                    icon = Icons.Rounded.HeadsetMic,
-                    accent = p.liveEmerald,
-                    softBg = p.emeraldSoftBg,
-                    title = strings.guideStep1Title,
-                    body = strings.guideStep1Body
-                )
-
-                GuideStepCard(
-                    stepNumber = "2",
-                    icon = Icons.Rounded.AutoAwesome,
-                    accent = p.electricBlue,
-                    softBg = p.blueSoftBg,
-                    title = strings.guideStep2Title,
-                    body = strings.guideStep2Body
-                )
-
-                GuideStepCard(
-                    stepNumber = "3",
-                    icon = Icons.Rounded.Hub,
-                    accent = p.vividViolet,
-                    softBg = p.violetSoftBg,
-                    title = strings.guideStep3Title,
-                    body = strings.guideStep3Body
-                )
-
-                GuideStepCard(
-                    stepNumber = "4",
-                    icon = Icons.Rounded.PhoneAndroid,
-                    accent = p.brandOrange,
-                    softBg = p.orangeSoftBg,
-                    title = strings.guideStep4Title,
-                    body = strings.guideStep4Body
-                )
+                GuideStepCard("1", Icons.Rounded.HeadsetMic, p.liveTactical, p.tacticalGreenBg, strings.guideStep1Title, strings.guideStep1Body)
+                GuideStepCard("2", Icons.Rounded.AutoAwesome, p.accentPrimary, p.silverSoftBg, strings.guideStep2Title, strings.guideStep2Body)
+                GuideStepCard("3", Icons.Rounded.Hub, p.accentSlate, p.slateSoftBg, strings.guideStep3Title, strings.guideStep3Body)
+                GuideStepCard("4", Icons.Rounded.PhoneAndroid, p.amberTactical, p.bronzeSoftBg, strings.guideStep4Title, strings.guideStep4Body)
 
                 Card(
                     colors = CardDefaults.cardColors(containerColor = p.cardSurface),
-                    shape = RoundedCornerShape(20.dp),
-                    border = BorderStroke(1.dp, p.amberAlert.copy(alpha = 0.45f))
+                    shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(1.dp, p.cardBorder)
                 ) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
+                        modifier = Modifier.padding(15.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 modifier = Modifier
-                                    .size(32.dp)
+                                    .size(30.dp)
                                     .clip(CircleShape)
-                                    .background(p.orangeSoftBg),
+                                    .background(p.bronzeSoftBg),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    Icons.Rounded.BatteryChargingFull,
-                                    contentDescription = null,
-                                    tint = p.amberAlert,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                                Icon(Icons.Rounded.BatteryChargingFull, contentDescription = null, tint = p.amberTactical, modifier = Modifier.size(17.dp))
                             }
                             Spacer(Modifier.width(10.dp))
                             Text(
                                 text = "${oemGuide.title(language)} (${oemGuide.brandName})",
                                 fontWeight = FontWeight.Bold,
-                                color = p.amberAlert,
+                                color = p.amberTactical,
                                 fontSize = 14.sp
                             )
                         }
@@ -190,10 +152,7 @@ fun TouringGuideDialog(
                         )
                         Button(
                             onClick = onOpenOemSettings,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = p.orangeSoftBg,
-                                contentColor = p.brandOrange
-                            ),
+                            colors = ButtonDefaults.buttonColors(containerColor = p.slateSoftBg, contentColor = p.textPrimary),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -202,26 +161,15 @@ fun TouringGuideDialog(
                     }
                 }
 
-                Box(
+                Button(
+                    onClick = onDismiss,
+                    colors = ButtonDefaults.buttonColors(containerColor = p.accentPrimary, contentColor = p.heroOnAccent),
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(
-                            Brush.horizontalGradient(listOf(p.electricBlue, p.vividViolet))
-                        )
+                        .height(50.dp)
                 ) {
-                    Button(
-                        onClick = onDismiss,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color.Transparent,
-                            contentColor = Color.White
-                        ),
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.matchParentSize()
-                    ) {
-                        Text(strings.guideGotItBtn, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
-                    }
+                    Text(strings.guideGotItBtn, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
                 }
             }
         }
@@ -240,7 +188,7 @@ private fun GuideStepCard(
     val p = LocalRiderPalette.current
     Card(
         colors = CardDefaults.cardColors(containerColor = p.cardSurface),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         border = BorderStroke(1.dp, p.cardBorder)
     ) {
         Row(
@@ -251,37 +199,22 @@ private fun GuideStepCard(
         ) {
             Box(
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(34.dp)
                     .clip(CircleShape)
                     .background(softBg),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = stepNumber,
-                    color = accent,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 15.sp
-                )
+                Text(text = stepNumber, color = accent, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
             }
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                    Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(17.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = title,
-                        color = p.textPrimary,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp
-                    )
+                    Text(text = title, color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 }
                 Spacer(Modifier.height(4.dp))
-                Text(
-                    text = body,
-                    color = p.textSecondary,
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp
-                )
+                Text(text = body, color = p.textSecondary, fontSize = 12.5.sp, lineHeight = 18.sp)
             }
         }
     }

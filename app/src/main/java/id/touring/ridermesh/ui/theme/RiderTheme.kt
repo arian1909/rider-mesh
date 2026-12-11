@@ -13,8 +13,8 @@ import androidx.compose.ui.graphics.Color
 import id.touring.ridermesh.ui.i18n.AppThemeMode
 
 /**
- * Rich, multi-accent automotive cockpit palette supporting System, Light, and Dark themes.
- * Designed to be vibrant, modern, and highly legible in both bright daylight and night touring.
+ * Macho Automotive Metallic Palette: Silverstone Grey, Gunmetal, Brushed Titanium & Matte Black.
+ * Zero loud/rainbow neon colors—subtle tactical status accents only.
  */
 @Immutable
 data class RiderPalette(
@@ -26,148 +26,148 @@ data class RiderPalette(
     val cardBorder: Color,
     val textPrimary: Color,
     val textSecondary: Color,
-    // Vibrant Multi-Hue Accents (Not monochrome!)
-    val brandOrange: Color,
-    val brandCrimson: Color,
-    val electricBlue: Color,
-    val electricCyan: Color,
-    val vividViolet: Color,
-    val liveEmerald: Color,
-    val amberAlert: Color,
-    val dangerRed: Color,
-    // Tinted Soft Containers (Adapt cleanly to Light & Dark!)
-    val emeraldSoftBg: Color,
-    val blueSoftBg: Color,
-    val orangeSoftBg: Color,
-    val violetSoftBg: Color,
+    // Silverstone / Gunmetal / Tactical Steel Accents (macho & understated)
+    val accentPrimary: Color,      // Silverstone / Carbon Titanium primary action tint
+    val accentSilver: Color,       // Brushed Silverstone metallic highlight
+    val accentSlate: Color,        // Cool Gunmetal Steel for relay / secondary actions
+    val accentGraphite: Color,     // Deep Graphite for subtle badges
+    val liveTactical: Color,       // Muted Tactical Sage Green (no neon)
+    val amberTactical: Color,      // Muted Bronze / Amber for standby & warnings
+    val dangerTactical: Color,     // Muted Tactical Crimson for mute / stop
+    val heroOnAccent: Color,       // High-contrast text on metallic hero CTA
+    // Subtle Tinted Containers
+    val tacticalGreenBg: Color,
+    val slateSoftBg: Color,
+    val bronzeSoftBg: Color,
+    val silverSoftBg: Color,
     val dangerSoftBg: Color,
-    // Eye-Catching Gradients
+    // Sleek Metallic Gradients (Silverstone Grey <-> Matte Black)
     val heroCtaGradient: Brush,
     val activeMicGradient: Brush,
     val mutedMicGradient: Brush,
-    val radarAccentGradient: Brush,
+    val silverPillGradient: Brush,
     val readyBannerGradient: Brush,
     val riderAvatarGradients: List<List<Color>>
 )
 
-private val AvatarColorPairs = listOf(
-    listOf(Color(0xFFFF6B00), Color(0xFFFF2E63)), // Sunset Racing Orange -> Crimson
-    listOf(Color(0xFF2563EB), Color(0xFF06B6D4)), // Cobalt -> Electric Cyan
-    listOf(Color(0xFF7C3AED), Color(0xFFEC4899)), // Royal Violet -> Magenta
-    listOf(Color(0xFF059669), Color(0xFF14B8A6)), // Emerald -> Teal
-    listOf(Color(0xFFD97706), Color(0xFFF59E0B)), // Amber Gold
-    listOf(Color(0xFF4F46E5), Color(0xFF38BDF8))  // Indigo -> Sky
+private val MachoAvatarPairs = listOf(
+    listOf(Color(0xFF4B5563), Color(0xFF1F2937)), // Silverstone Charcoal
+    listOf(Color(0xFF64748B), Color(0xFF334155)), // Titanium Steel
+    listOf(Color(0xFF52525B), Color(0xFF27272A)), // Gunmetal Zinc
+    listOf(Color(0xFF3F4E4F), Color(0xFF2C3639)), // Dark Tactical Slate
+    listOf(Color(0xFF57534E), Color(0xFF292524)), // Smoked Bronze Stone
+    listOf(Color(0xFF475569), Color(0xFF1E293B))  // Matte Iron
 )
 
 val DarkRiderPalette = RiderPalette(
     isDark = true,
-    bgCanvas = Color(0xFF080C18),
-    bgTopGlow = Color(0xFF152244),
-    cardSurface = Color(0xFF11192E),
-    cardElevated = Color(0xFF192440),
-    cardBorder = Color(0xFF273659),
-    textPrimary = Color(0xFFF8FAFC),
-    textSecondary = Color(0xFF9FB0CC),
-    brandOrange = Color(0xFFFF7A18),
-    brandCrimson = Color(0xFFFF3366),
-    electricBlue = Color(0xFF3B82F6),
-    electricCyan = Color(0xFF06B6D4),
-    vividViolet = Color(0xFF8B5CF6),
-    liveEmerald = Color(0xFF10B981),
-    amberAlert = Color(0xFFF59E0B),
-    dangerRed = Color(0xFFEF4444),
-    emeraldSoftBg = Color(0xFF0A2E26),
-    blueSoftBg = Color(0xFF102849),
-    orangeSoftBg = Color(0xFF362010),
-    violetSoftBg = Color(0xFF241845),
-    dangerSoftBg = Color(0xFF3B131C),
+    bgCanvas = Color(0xFF0A0B0E),       // Matte Carbon Black
+    bgTopGlow = Color(0xFF171A21),      // Subtle Silverstone Top Metallic Sheen
+    cardSurface = Color(0xFF13161C),    // Dark Gunmetal Card
+    cardElevated = Color(0xFF1B1F27),   // Brushed Graphite Surface
+    cardBorder = Color(0xFF2B313D),     // Steel Hairline Border
+    textPrimary = Color(0xFFF1F3F6),    // Brushed Silver White
+    textSecondary = Color(0xFF9CA3AF),  // Silverstone Grey Text
+    accentPrimary = Color(0xFFD1D5DB),  // Bright Silverstone Metallic
+    accentSilver = Color(0xFFAEB6C2),   // Satin Silverstone
+    accentSlate = Color(0xFF7D899B),    // Brushed Steel
+    accentGraphite = Color(0xFF374151), // Dark Graphite
+    liveTactical = Color(0xFF4E9F76),   // Muted Sage Olive (macho, readable, non-neon)
+    amberTactical = Color(0xFFC8963E),  // Muted Bronze Gold
+    dangerTactical = Color(0xFFC95454), // Muted Tactical Red
+    heroOnAccent = Color(0xFF0D0F13),
+    tacticalGreenBg = Color(0xFF12231B),
+    slateSoftBg = Color(0xFF1E242E),
+    bronzeSoftBg = Color(0xFF272014),
+    silverSoftBg = Color(0xFF222731),
+    dangerSoftBg = Color(0xFF2B1719),
     heroCtaGradient = Brush.linearGradient(
-        listOf(Color(0xFFFF6B00), Color(0xFFFF2E63), Color(0xFF8B5CF6))
+        listOf(Color(0xFFD8DEE9), Color(0xFF9AA3B2), Color(0xFF6E7785)) // Brushed Silverstone Titanium
     ),
     activeMicGradient = Brush.linearGradient(
-        listOf(Color(0xFF059669), Color(0xFF06B6D4), Color(0xFF2563EB))
+        listOf(Color(0xFF2A313D), Color(0xFF1C212A), Color(0xFF12151B)) // Gunmetal Stealth Cockpit
     ),
     mutedMicGradient = Brush.linearGradient(
-        listOf(Color(0xFFDC2626), Color(0xFFE11D48))
+        listOf(Color(0xFF5A2529), Color(0xFF3A181B)) // Dark Matte Crimson
     ),
-    radarAccentGradient = Brush.linearGradient(
-        listOf(Color(0xFF2563EB), Color(0xFF06B6D4))
+    silverPillGradient = Brush.linearGradient(
+        listOf(Color(0xFF4B5563), Color(0xFF303642))
     ),
     readyBannerGradient = Brush.linearGradient(
-        listOf(Color(0xFF064E3B), Color(0xFF0F3D5E))
+        listOf(Color(0xFF181D25), Color(0xFF12151B))
     ),
-    riderAvatarGradients = AvatarColorPairs
+    riderAvatarGradients = MachoAvatarPairs
 )
 
 val LightRiderPalette = RiderPalette(
     isDark = false,
-    bgCanvas = Color(0xFFF2F6FC),
-    bgTopGlow = Color(0xFFDCE8FF),
-    cardSurface = Color(0xFFFFFFFF),
-    cardElevated = Color(0xFFF1F5FB),
-    cardBorder = Color(0xFFD8E2F0),
-    textPrimary = Color(0xFF0F172A),
-    textSecondary = Color(0xFF475569),
-    brandOrange = Color(0xFFEA580C),
-    brandCrimson = Color(0xFFE11D48),
-    electricBlue = Color(0xFF2563EB),
-    electricCyan = Color(0xFF0284C7),
-    vividViolet = Color(0xFF7C3AED),
-    liveEmerald = Color(0xFF059669),
-    amberAlert = Color(0xFFD97706),
-    dangerRed = Color(0xFFDC2626),
-    emeraldSoftBg = Color(0xFFD1FAE5),
-    blueSoftBg = Color(0xFFDBEAFE),
-    orangeSoftBg = Color(0xFFFFEDD5),
-    violetSoftBg = Color(0xFFEDE9FE),
-    dangerSoftBg = Color(0xFFFEE2E2),
+    bgCanvas = Color(0xFFE7EAEF),       // Silverstone Mist Grey
+    bgTopGlow = Color(0xFFD7DCE4),      // Brushed Alloy Sheen
+    cardSurface = Color(0xFFF6F7F9),    // Clean Titanium Light Card
+    cardElevated = Color(0xFFEBEEF3),   // Satin Silverstone Surface
+    cardBorder = Color(0xFFCBD2DC),     // Crisp Steel Border
+    textPrimary = Color(0xFF111318),    // Deep Carbon Black
+    textSecondary = Color(0xFF4B5563),  // Slate Grey
+    accentPrimary = Color(0xFF1F242D),  // Carbon Gunmetal Primary
+    accentSilver = Color(0xFF525B6B),   // Brushed Pewter
+    accentSlate = Color(0xFF3E4959),    // Dark Steel
+    accentGraphite = Color(0xFF6B7280), // Medium Graphite
+    liveTactical = Color(0xFF2E7D58),   // Deep Tactical Green
+    amberTactical = Color(0xFF9A6B21),  // Deep Bronze
+    dangerTactical = Color(0xFFB33939), // Deep Matte Crimson
+    heroOnAccent = Color(0xFFF8FAFC),
+    tacticalGreenBg = Color(0xFFDCEBE2),
+    slateSoftBg = Color(0xFFDDE2EA),
+    bronzeSoftBg = Color(0xFFEFE5D3),
+    silverSoftBg = Color(0xFFE1E5EC),
+    dangerSoftBg = Color(0xFFF2DCDC),
     heroCtaGradient = Brush.linearGradient(
-        listOf(Color(0xFFFF5E00), Color(0xFFFF2A6D), Color(0xFF7C3AED))
+        listOf(Color(0xFF2D333E), Color(0xFF1B1F27), Color(0xFF101217)) // Matte Black -> Gunmetal
     ),
     activeMicGradient = Brush.linearGradient(
-        listOf(Color(0xFF059669), Color(0xFF0284C7), Color(0xFF2563EB))
+        listOf(Color(0xFF2C333F), Color(0xFF1C212A), Color(0xFF12151B))
     ),
     mutedMicGradient = Brush.linearGradient(
-        listOf(Color(0xFFDC2626), Color(0xFFE11D48))
+        listOf(Color(0xFF8C2D32), Color(0xFF642024))
     ),
-    radarAccentGradient = Brush.linearGradient(
-        listOf(Color(0xFF2563EB), Color(0xFF06B6D4))
+    silverPillGradient = Brush.linearGradient(
+        listOf(Color(0xFF374151), Color(0xFF1F2937))
     ),
     readyBannerGradient = Brush.linearGradient(
-        listOf(Color(0xFFD1FAE5), Color(0xFFE0F2FE))
+        listOf(Color(0xFFF0F2F5), Color(0xFFE4E8EE))
     ),
-    riderAvatarGradients = AvatarColorPairs
+    riderAvatarGradients = MachoAvatarPairs
 )
 
 val LocalRiderPalette = staticCompositionLocalOf { DarkRiderPalette }
 
 private val MaterialDarkColors = darkColorScheme(
-    primary = Color(0xFF38BDF8),
-    onPrimary = Color(0xFF001F2A),
-    secondary = Color(0xFFFF7A18),
-    tertiary = Color(0xFF10B981),
+    primary = Color(0xFFD1D5DB),
+    onPrimary = Color(0xFF111318),
+    secondary = Color(0xFF9CA3AF),
+    tertiary = Color(0xFF4E9F76),
     background = DarkRiderPalette.bgCanvas,
     onBackground = DarkRiderPalette.textPrimary,
     surface = DarkRiderPalette.cardSurface,
     onSurface = DarkRiderPalette.textPrimary,
     surfaceVariant = DarkRiderPalette.cardElevated,
     onSurfaceVariant = DarkRiderPalette.textSecondary,
-    error = DarkRiderPalette.dangerRed,
+    error = DarkRiderPalette.dangerTactical,
     outline = DarkRiderPalette.cardBorder
 )
 
 private val MaterialLightColors = lightColorScheme(
-    primary = Color(0xFF2563EB),
+    primary = Color(0xFF1F242D),
     onPrimary = Color.White,
-    secondary = Color(0xFFEA580C),
-    tertiary = Color(0xFF059669),
+    secondary = Color(0xFF4B5563),
+    tertiary = Color(0xFF2E7D58),
     background = LightRiderPalette.bgCanvas,
     onBackground = LightRiderPalette.textPrimary,
     surface = LightRiderPalette.cardSurface,
     onSurface = LightRiderPalette.textPrimary,
     surfaceVariant = LightRiderPalette.cardElevated,
     onSurfaceVariant = LightRiderPalette.textSecondary,
-    error = LightRiderPalette.dangerRed,
+    error = LightRiderPalette.dangerTactical,
     outline = LightRiderPalette.cardBorder
 )
 

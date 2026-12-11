@@ -114,7 +114,7 @@ fun ActiveRideScreen(
     val pulseTransition = rememberInfiniteTransition(label = "micPulse")
     val livePulse by pulseTransition.animateFloat(
         initialValue = 1.0f,
-        targetValue = 1.14f,
+        targetValue = 1.12f,
         animationSpec = infiniteRepeatable(
             animation = tween(1100, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
@@ -139,14 +139,14 @@ fun ActiveRideScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. Vibrant Cockpit Header Card (With Quick Language, Theme, and QR Invite Controls)
+            // 1. Stealth Metallic Cockpit Header
             Card(
                 colors = CardDefaults.cardColors(containerColor = p.cardSurface),
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(20.dp),
                 border = BorderStroke(1.dp, p.cardBorder)
             ) {
                 Column(
-                    modifier = Modifier.padding(15.dp),
+                    modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
@@ -155,12 +155,12 @@ fun ActiveRideScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(p.radarAccentGradient),
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(p.silverPillGradient),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Rounded.Hub, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
+                            Icon(Icons.Rounded.Hub, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
                         }
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -168,7 +168,7 @@ fun ActiveRideScreen(
                                 text = state.activeConvoy?.convoyName ?: "RiderMesh",
                                 color = p.textPrimary,
                                 fontWeight = FontWeight.ExtraBold,
-                                fontSize = 18.sp,
+                                fontSize = 17.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -178,7 +178,7 @@ fun ActiveRideScreen(
                                 ?: strings.noPinBadge
                             Text(
                                 text = "${strings.codePrefix} ${state.activeConvoy?.convoyId ?: "-"} • $pinText",
-                                color = p.electricCyan,
+                                color = p.accentSilver,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp,
                                 maxLines = 1,
@@ -187,13 +187,12 @@ fun ActiveRideScreen(
                         }
                         Spacer(Modifier.width(6.dp))
 
-                        // Language Quick Pill
                         Surface(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(11.dp))
+                                .clip(RoundedCornerShape(10.dp))
                                 .clickable { onToggleLanguage() },
                             color = p.cardElevated,
-                            shape = RoundedCornerShape(11.dp),
+                            shape = RoundedCornerShape(10.dp),
                             border = BorderStroke(1.dp, p.cardBorder)
                         ) {
                             Text(
@@ -208,12 +207,11 @@ fun ActiveRideScreen(
                         }
                         Spacer(Modifier.width(6.dp))
 
-                        // Theme Quick Cycle Button
                         IconButton(
                             onClick = onCycleThemeMode,
                             modifier = Modifier
                                 .size(38.dp)
-                                .clip(RoundedCornerShape(11.dp))
+                                .clip(RoundedCornerShape(10.dp))
                                 .background(p.cardElevated)
                         ) {
                             val themeIcon = when (themeMode) {
@@ -221,41 +219,39 @@ fun ActiveRideScreen(
                                 AppThemeMode.LIGHT -> Icons.Rounded.LightMode
                                 AppThemeMode.DARK -> Icons.Rounded.DarkMode
                             }
-                            Icon(themeIcon, contentDescription = null, tint = p.brandOrange, modifier = Modifier.size(19.dp))
+                            Icon(themeIcon, contentDescription = null, tint = p.accentSilver, modifier = Modifier.size(19.dp))
                         }
                         Spacer(Modifier.width(6.dp))
 
-                        // QR Invite Button
                         IconButton(
                             onClick = { showQrModal = true },
                             modifier = Modifier
                                 .size(38.dp)
-                                .clip(RoundedCornerShape(11.dp))
-                                .background(p.blueSoftBg)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(p.silverSoftBg)
                         ) {
-                            Icon(Icons.Rounded.QrCode2, contentDescription = strings.inviteQrTitle, tint = p.electricBlue, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Rounded.QrCode2, contentDescription = strings.inviteQrTitle, tint = p.textPrimary, modifier = Modifier.size(20.dp))
                         }
                     }
 
-                    // Audio Gear + Auto Noise Reduction Status Pills
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Surface(
-                            color = p.emeraldSoftBg,
-                            shape = RoundedCornerShape(10.dp)
+                            color = p.tacticalGreenBg,
+                            shape = RoundedCornerShape(9.dp)
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Rounded.HeadsetMic, contentDescription = null, tint = p.liveEmerald, modifier = Modifier.size(14.dp))
+                                Icon(Icons.Rounded.HeadsetMic, contentDescription = null, tint = p.liveTactical, modifier = Modifier.size(13.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text(
                                     text = state.activeAudioGear.shortBadge,
-                                    color = p.liveEmerald,
+                                    color = p.liveTactical,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 11.sp,
                                     maxLines = 1,
@@ -266,19 +262,19 @@ fun ActiveRideScreen(
 
                         Surface(
                             modifier = Modifier.weight(1f),
-                            color = p.violetSoftBg,
-                            shape = RoundedCornerShape(10.dp)
+                            color = p.slateSoftBg,
+                            shape = RoundedCornerShape(9.dp)
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = p.vividViolet, modifier = Modifier.size(14.dp))
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = p.accentSilver, modifier = Modifier.size(13.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text(
                                     text = strings.autoNoiseBadge,
-                                    color = p.vividViolet,
-                                    fontWeight = FontWeight.Bold,
+                                    color = p.textSecondary,
+                                    fontWeight = FontWeight.SemiBold,
                                     fontSize = 11.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -292,45 +288,45 @@ fun ActiveRideScreen(
             // 2. Incoming Quick Alert Banner
             AnimatedVisibility(visible = state.latestQuickAlert != null) {
                 state.latestQuickAlert?.let { alert ->
-                    Box(
+                    Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(
-                                Brush.horizontalGradient(listOf(p.brandOrange, p.brandCrimson))
-                            )
-                            .clickable { onDismissAlertBanner() }
-                            .padding(16.dp)
+                            .clickable { onDismissAlertBanner() },
+                        color = p.bronzeSoftBg,
+                        shape = RoundedCornerShape(18.dp),
+                        border = BorderStroke(1.5.dp, p.amberTactical)
                     ) {
                         Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(15.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "${alert.alertType.emoji} ${strings.signalFromPrefix(alert.senderName)}",
-                                    color = Color.White.copy(alpha = 0.9f),
+                                    color = p.amberTactical,
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 12.sp
                                 )
                                 Text(
                                     text = "${alert.senderName} ${alert.alertType.spokenAnnouncement(strings)}!",
-                                    color = Color.White,
+                                    color = p.textPrimary,
                                     fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 16.sp
+                                    fontSize = 15.5.sp
                                 )
                             }
                             Spacer(Modifier.width(8.dp))
                             Surface(
-                                color = Color.Black.copy(alpha = 0.25f),
-                                shape = RoundedCornerShape(10.dp)
+                                color = p.cardSurface,
+                                shape = RoundedCornerShape(9.dp)
                             ) {
                                 Text(
                                     text = "${strings.closeBtn} ✕",
-                                    color = Color.White,
+                                    color = p.textPrimary,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp,
+                                    fontSize = 11.5.sp,
                                     maxLines = 1,
                                     softWrap = false,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
@@ -341,13 +337,20 @@ fun ActiveRideScreen(
                 }
             }
 
-            // 3. Eye-Catching Animated Gradient Open-Mic Cockpit Card
+            // 3. Macho Gunmetal / Carbon Stealth Open-Mic Orb
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(26.dp))
-                    .background(
-                        if (state.isMicMuted) p.mutedMicGradient else p.activeMicGradient
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(if (state.isMicMuted) p.mutedMicGradient else p.activeMicGradient)
+                    .border(
+                        width = 1.5.dp,
+                        color = when {
+                            state.isMicMuted -> p.dangerTactical
+                            state.isTransmittingVoice -> p.liveTactical
+                            else -> p.cardBorder
+                        },
+                        shape = RoundedCornerShape(24.dp)
                     )
                     .clickable { onToggleMute() }
                     .padding(vertical = 22.dp, horizontal = 18.dp)
@@ -358,27 +361,33 @@ fun ActiveRideScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        // Outer animated pulse halo
                         Box(
                             modifier = Modifier
-                                .size(92.dp)
+                                .size(90.dp)
                                 .scale(if (!state.isMicMuted) livePulse else 1f)
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = if (state.isTransmittingVoice) 0.28f else 0.14f))
+                                .background(
+                                    if (state.isMicMuted) p.dangerTactical.copy(alpha = 0.2f)
+                                    else if (state.isTransmittingVoice) p.liveTactical.copy(alpha = 0.25f)
+                                    else Color.White.copy(alpha = 0.08f)
+                                )
                         )
-                        // Inner crisp icon orb
                         Box(
                             modifier = Modifier
-                                .size(70.dp)
+                                .size(68.dp)
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.22f)),
+                                .background(Color.White.copy(alpha = 0.14f)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = if (state.isMicMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
                                 contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(36.dp)
+                                tint = when {
+                                    state.isMicMuted -> Color(0xFFFCA5A5)
+                                    state.isTransmittingVoice -> Color(0xFF6EE7B7)
+                                    else -> Color(0xFFE5E7EB)
+                                },
+                                modifier = Modifier.size(34.dp)
                             )
                         }
                     }
@@ -391,13 +400,13 @@ fun ActiveRideScreen(
                         },
                         color = Color.White,
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 19.sp,
+                        fontSize = 18.sp,
                         textAlign = TextAlign.Center
                     )
 
                     Text(
                         text = if (state.isMicMuted) strings.micMutedHint else strings.micOpenHint,
-                        color = Color.White.copy(alpha = 0.9f),
+                        color = Color(0xFFD1D5DB),
                         fontSize = 12.sp,
                         textAlign = TextAlign.Center
                     )
@@ -405,20 +414,21 @@ fun ActiveRideScreen(
                     if (!state.isMicMuted) {
                         CockpitVoiceWaveBar(
                             level = state.localMicLevel,
-                            speaking = state.isTransmittingVoice
+                            speaking = state.isTransmittingVoice,
+                            accent = if (state.isTransmittingVoice) p.liveTactical else Color(0xFF9CA3AF)
                         )
                     }
                 }
             }
 
-            // 4. Multi-Color Convoy Telemetry Roster Card
+            // 4. Convoy Telemetry Roster Card
             Card(
                 colors = CardDefaults.cardColors(containerColor = p.cardSurface),
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(20.dp),
                 border = BorderStroke(1.dp, p.cardBorder)
             ) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier.padding(15.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
@@ -429,19 +439,16 @@ fun ActiveRideScreen(
                             text = strings.convoyMembersTitle(connectedPeersCount + 1),
                             color = p.textPrimary,
                             fontWeight = FontWeight.ExtraBold,
-                            fontSize = 16.sp,
+                            fontSize = 15.5.sp,
                             modifier = Modifier.weight(1f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         if (waitingPeersCount > 0) {
-                            Surface(
-                                color = p.orangeSoftBg,
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
+                            Surface(color = p.bronzeSoftBg, shape = RoundedCornerShape(9.dp)) {
                                 Text(
                                     text = strings.laggingCountBadge(waitingPeersCount),
-                                    color = p.amberAlert,
+                                    color = p.amberTactical,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 11.sp,
                                     maxLines = 1,
@@ -458,7 +465,7 @@ fun ActiveRideScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
+                                .clip(RoundedCornerShape(14.dp))
                                 .background(p.cardElevated)
                                 .padding(16.dp),
                             contentAlignment = Alignment.Center
@@ -479,14 +486,14 @@ fun ActiveRideScreen(
                 }
             }
 
-            // 5. Color-Coded 1-Tap Quick Voice Signals (Wait Up, Hazard, Fuel, Pull Over)
+            // 5. Macho Gunmetal 1-Tap Quick Voice Signals
             Card(
                 colors = CardDefaults.cardColors(containerColor = p.cardSurface),
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(20.dp),
                 border = BorderStroke(1.dp, p.cardBorder)
             ) {
                 Column(
-                    modifier = Modifier.padding(15.dp),
+                    modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
@@ -503,16 +510,14 @@ fun ActiveRideScreen(
                             modifier = Modifier.weight(1f),
                             emoji = QuickAlertType.WAIT_FOR_ME.emoji,
                             label = QuickAlertType.WAIT_FOR_ME.buttonLabel(strings),
-                            accent = p.amberAlert,
-                            softBg = p.orangeSoftBg,
+                            accent = p.amberTactical,
                             onClick = { onSendQuickAlert(QuickAlertType.WAIT_FOR_ME) }
                         )
                         QuickAlertTile(
                             modifier = Modifier.weight(1f),
                             emoji = QuickAlertType.HAZARD_AHEAD.emoji,
                             label = QuickAlertType.HAZARD_AHEAD.buttonLabel(strings),
-                            accent = p.brandCrimson,
-                            softBg = p.dangerSoftBg,
+                            accent = p.dangerTactical,
                             onClick = { onSendQuickAlert(QuickAlertType.HAZARD_AHEAD) }
                         )
                     }
@@ -524,29 +529,27 @@ fun ActiveRideScreen(
                             modifier = Modifier.weight(1f),
                             emoji = QuickAlertType.NEED_FUEL.emoji,
                             label = QuickAlertType.NEED_FUEL.buttonLabel(strings),
-                            accent = p.electricBlue,
-                            softBg = p.blueSoftBg,
+                            accent = p.textPrimary,
                             onClick = { onSendQuickAlert(QuickAlertType.NEED_FUEL) }
                         )
                         QuickAlertTile(
                             modifier = Modifier.weight(1f),
                             emoji = QuickAlertType.PULL_OVER.emoji,
                             label = QuickAlertType.PULL_OVER.buttonLabel(strings),
-                            accent = p.vividViolet,
-                            softBg = p.violetSoftBg,
+                            accent = p.textPrimary,
                             onClick = { onSendQuickAlert(QuickAlertType.PULL_OVER) }
                         )
                     }
                 }
             }
 
-            // 6. Clean Audio Alerts & TWS Button Preferences (No manual wind-filter clutter!)
+            // 6. Audio Alerts & Headset Controls
             Card(
                 colors = CardDefaults.cardColors(containerColor = p.cardSurface),
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(20.dp),
                 border = BorderStroke(1.dp, p.cardBorder)
             ) {
-                Column(modifier = Modifier.padding(15.dp)) {
+                Column(modifier = Modifier.padding(14.dp)) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -554,7 +557,7 @@ fun ActiveRideScreen(
                             .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Rounded.Tune, contentDescription = null, tint = p.vividViolet, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Rounded.Tune, contentDescription = null, tint = p.accentSilver, modifier = Modifier.size(19.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = strings.rideOptionsTitle,
@@ -575,10 +578,7 @@ fun ActiveRideScreen(
                             modifier = Modifier.padding(top = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
+                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(strings.voiceAlertsToggleTitle, color = p.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                                     Text(strings.voiceAlertsToggleSub, color = p.textSecondary, fontSize = 11.sp)
@@ -587,10 +587,7 @@ fun ActiveRideScreen(
                                 Switch(checked = state.voiceAlertsEnabled, onCheckedChange = onToggleVoiceAlerts)
                             }
 
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
+                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(strings.twsButtonToggleTitle, color = p.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                                     Text(strings.twsButtonToggleSub, color = p.textSecondary, fontSize = 11.sp)
@@ -603,11 +600,11 @@ fun ActiveRideScreen(
                 }
             }
 
-            // 7. Compact Mesh Event Log
+            // 7. Compact Log
             if (state.recentEvents.isNotEmpty()) {
                 Surface(
                     color = p.cardSurface,
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(16.dp),
                     border = BorderStroke(1.dp, p.cardBorder)
                 ) {
                     Column(
@@ -624,23 +621,22 @@ fun ActiveRideScreen(
                 }
             }
 
-            // 8. End Touring Session Button
+            // 8. End Ride Button
             OutlinedButton(
                 onClick = { showStopConfirm = true },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(54.dp),
-                shape = RoundedCornerShape(18.dp),
-                border = BorderStroke(1.5.dp, p.dangerRed)
+                    .height(52.dp),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.5.dp, p.dangerTactical)
             ) {
-                Icon(Icons.Rounded.CallEnd, contentDescription = null, tint = p.dangerRed)
+                Icon(Icons.Rounded.CallEnd, contentDescription = null, tint = p.dangerTactical)
                 Spacer(Modifier.width(8.dp))
-                Text(strings.endTouringBtn, color = p.dangerRed, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                Text(strings.endTouringBtn, color = p.dangerTactical, fontWeight = FontWeight.ExtraBold, maxLines = 1)
             }
         }
     }
 
-    // QR & Code Modal
     if (showQrModal) {
         val convoy = state.activeConvoy
         val qrBitmap = remember(convoy) {
@@ -649,39 +645,17 @@ fun ActiveRideScreen(
         AlertDialog(
             onDismissRequest = { showQrModal = false },
             containerColor = p.cardSurface,
-            title = {
-                Text(
-                    text = strings.inviteQrTitle,
-                    color = p.textPrimary,
-                    fontWeight = FontWeight.ExtraBold
-                )
-            },
+            title = { Text(strings.inviteQrTitle, color = p.textPrimary, fontWeight = FontWeight.ExtraBold) },
             text = {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = strings.inviteQrDesc(convoy?.convoyName ?: "RiderMesh"),
-                        color = p.textSecondary,
-                        fontSize = 13.sp,
-                        textAlign = TextAlign.Center
-                    )
-                    Text(
-                        text = convoy?.convoyId ?: "-",
-                        color = p.electricBlue,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 32.sp,
-                        letterSpacing = 4.sp
-                    )
+                    Text(strings.inviteQrDesc(convoy?.convoyName ?: "RiderMesh"), color = p.textSecondary, fontSize = 13.sp, textAlign = TextAlign.Center)
+                    Text(convoy?.convoyId ?: "-", color = p.textPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 32.sp, letterSpacing = 4.sp)
                     if (convoy?.isPinProtected == true) {
-                        Text(
-                            text = strings.pinBadge(convoy.pinCode),
-                            color = p.brandOrange,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 18.sp
-                        )
+                        Text(strings.pinBadge(convoy.pinCode), color = p.amberTactical, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     }
                     if (qrBitmap != null) {
                         Image(
@@ -689,8 +663,8 @@ fun ActiveRideScreen(
                             contentDescription = "QR",
                             modifier = Modifier
                                 .size(190.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .border(1.dp, p.cardBorder, RoundedCornerShape(16.dp))
+                                .clip(RoundedCornerShape(14.dp))
+                                .border(1.dp, p.cardBorder, RoundedCornerShape(14.dp))
                         )
                     }
                 }
@@ -698,7 +672,7 @@ fun ActiveRideScreen(
             confirmButton = {
                 Button(
                     onClick = { showQrModal = false },
-                    colors = ButtonDefaults.buttonColors(containerColor = p.electricBlue, contentColor = Color.White)
+                    colors = ButtonDefaults.buttonColors(containerColor = p.accentPrimary, contentColor = p.heroOnAccent)
                 ) {
                     Text(strings.closeBtn, fontWeight = FontWeight.Bold)
                 }
@@ -706,33 +680,26 @@ fun ActiveRideScreen(
         )
     }
 
-    // Confirm End Session
     if (showStopConfirm) {
         AlertDialog(
             onDismissRequest = { showStopConfirm = false },
             containerColor = p.cardSurface,
             title = { Text(strings.endConfirmTitle, color = p.textPrimary, fontWeight = FontWeight.Bold) },
-            text = {
-                Text(
-                    text = strings.endConfirmDesc,
-                    color = p.textSecondary,
-                    fontSize = 13.sp
-                )
-            },
+            text = { Text(strings.endConfirmDesc, color = p.textSecondary, fontSize = 13.sp) },
             confirmButton = {
                 Button(
                     onClick = {
                         showStopConfirm = false
                         onStopRide()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = p.dangerRed, contentColor = Color.White)
+                    colors = ButtonDefaults.buttonColors(containerColor = p.dangerTactical, contentColor = Color.White)
                 ) {
                     Text(strings.endConfirmYes, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showStopConfirm = false }) {
-                    Text(strings.endConfirmKeepRiding, color = p.electricBlue, fontWeight = FontWeight.Bold)
+                    Text(strings.endConfirmKeepRiding, color = p.textPrimary, fontWeight = FontWeight.Bold)
                 }
             }
         )
@@ -740,13 +707,13 @@ fun ActiveRideScreen(
 }
 
 @Composable
-private fun CockpitVoiceWaveBar(level: Float, speaking: Boolean) {
+private fun CockpitVoiceWaveBar(level: Float, speaking: Boolean, accent: Color) {
     Row(
         modifier = Modifier
             .fillMaxWidth(0.76f)
             .height(22.dp)
-            .clip(RoundedCornerShape(11.dp))
-            .background(Color.Black.copy(alpha = 0.22f))
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color.Black.copy(alpha = 0.25f))
             .padding(horizontal = 10.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -760,7 +727,7 @@ private fun CockpitVoiceWaveBar(level: Float, speaking: Boolean) {
                     .weight(1f)
                     .height((14 * h).dp)
                     .clip(RoundedCornerShape(3.dp))
-                    .background(Color.White.copy(alpha = if (speaking) 0.95f else 0.35f))
+                    .background(accent.copy(alpha = if (speaking) 0.95f else 0.4f))
             )
         }
     }
@@ -771,11 +738,8 @@ private fun SelfRiderRow(state: RideSessionUiState, strings: AppStrings) {
     val p = LocalRiderPalette.current
     Surface(
         color = p.cardElevated,
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(
-            width = 1.5.dp,
-            color = if (state.isTransmittingVoice && !state.isMicMuted) p.liveEmerald else Color.Transparent
-        )
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.5.dp, if (state.isTransmittingVoice && !state.isMicMuted) p.liveTactical else Color.Transparent)
     ) {
         Row(
             modifier = Modifier
@@ -785,7 +749,7 @@ private fun SelfRiderRow(state: RideSessionUiState, strings: AppStrings) {
         ) {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(38.dp)
                     .clip(CircleShape)
                     .background(Brush.linearGradient(p.riderAvatarGradients.first())),
                 contentAlignment = Alignment.Center
@@ -794,7 +758,7 @@ private fun SelfRiderRow(state: RideSessionUiState, strings: AppStrings) {
                     text = state.riderName.trim().take(1).uppercase().ifBlank { "R" },
                     color = Color.White,
                     fontWeight = FontWeight.ExtraBold,
-                    fontSize = 16.sp
+                    fontSize = 15.sp
                 )
             }
             Spacer(Modifier.width(12.dp))
@@ -810,13 +774,13 @@ private fun SelfRiderRow(state: RideSessionUiState, strings: AppStrings) {
                 )
                 Text(
                     text = if (state.isMicMuted) strings.notifMicMuted else "🎧 ${strings.gearActiveSuffix(state.activeAudioGear.shortBadge)}",
-                    color = if (state.isMicMuted) p.dangerRed else p.liveEmerald,
+                    color = if (state.isMicMuted) p.dangerTactical else p.liveTactical,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold
                 )
             }
             if (state.isTransmittingVoice && !state.isMicMuted) {
-                Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = p.liveEmerald)
+                Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = p.liveTactical)
             }
         }
     }
@@ -834,15 +798,15 @@ private fun PeerRiderRow(peer: RiderPeer, strings: AppStrings) {
     }
 
     val borderColor = when {
-        peer.isSpeaking -> p.liveEmerald
-        isWaiting -> p.amberAlert.copy(alpha = 0.6f)
-        isRelay -> p.electricCyan.copy(alpha = 0.5f)
+        peer.isSpeaking -> p.liveTactical
+        isWaiting -> p.amberTactical.copy(alpha = 0.6f)
+        isRelay -> p.accentSlate.copy(alpha = 0.6f)
         else -> Color.Transparent
     }
 
     Surface(
-        color = if (isWaiting) p.orangeSoftBg else p.cardElevated,
-        shape = RoundedCornerShape(16.dp),
+        color = if (isWaiting) p.bronzeSoftBg else p.cardElevated,
+        shape = RoundedCornerShape(14.dp),
         border = BorderStroke(1.5.dp, borderColor)
     ) {
         Row(
@@ -853,19 +817,16 @@ private fun PeerRiderRow(peer: RiderPeer, strings: AppStrings) {
         ) {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(38.dp)
                     .clip(CircleShape)
-                    .background(
-                        if (isWaiting) Brush.linearGradient(listOf(p.amberAlert, p.brandOrange))
-                        else Brush.linearGradient(avatarColors)
-                    ),
+                    .background(Brush.linearGradient(avatarColors)),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = peer.displayName.take(1).uppercase(),
                     color = Color.White,
                     fontWeight = FontWeight.ExtraBold,
-                    fontSize = 16.sp
+                    fontSize = 15.sp
                 )
             }
             Spacer(Modifier.width(12.dp))
@@ -882,19 +843,19 @@ private fun PeerRiderRow(peer: RiderPeer, strings: AppStrings) {
 
                 val rttTag = if (peer.rttMs > 0 && !isWaiting) " • ${peer.rttMs}ms" else ""
                 val hopDescription = when (peer.connectionState) {
-                    PeerConnectionState.DIRECT_1_HOP -> "🟢 ${strings.direct1Hop(rttTag, peer.audioGear)}"
+                    PeerConnectionState.DIRECT_1_HOP -> "● ${strings.direct1Hop(rttTag, peer.audioGear)}"
                     PeerConnectionState.RELAYED_MULTI_HOP -> {
                         val via = peer.viaPeerName?.let { " via $it" } ?: ""
-                        "🔵 ${strings.relayMultiHop(peer.hopCount, via, rttTag)}"
+                        "◆ ${strings.relayMultiHop(peer.hopCount, via, rttTag)}"
                     }
                     PeerConnectionState.OUT_OF_RANGE_WAITING -> "⏳ ${strings.outOfRangeWaiting}"
                 }
                 Text(
                     text = hopDescription,
                     color = when {
-                        isWaiting -> p.amberAlert
-                        isRelay -> p.electricCyan
-                        else -> p.liveEmerald
+                        isWaiting -> p.amberTactical
+                        isRelay -> p.accentSilver
+                        else -> p.liveTactical
                     },
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -905,10 +866,10 @@ private fun PeerRiderRow(peer: RiderPeer, strings: AppStrings) {
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (peer.isMuted && !isWaiting) {
-                    Icon(Icons.Rounded.MicOff, contentDescription = "Muted", tint = p.dangerRed, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.MicOff, contentDescription = "Muted", tint = p.dangerTactical, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                 } else if (peer.isSpeaking) {
-                    Icon(Icons.Rounded.GraphicEq, contentDescription = "Speaking", tint = p.liveEmerald, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Rounded.GraphicEq, contentDescription = "Speaking", tint = p.liveTactical, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(6.dp))
                 }
 
@@ -916,12 +877,12 @@ private fun PeerRiderRow(peer: RiderPeer, strings: AppStrings) {
                     Icon(
                         Icons.Rounded.BatteryStd,
                         contentDescription = null,
-                        tint = if (peer.batteryPercent <= 20) p.dangerRed else p.textSecondary,
+                        tint = if (peer.batteryPercent <= 20) p.dangerTactical else p.textSecondary,
                         modifier = Modifier.size(15.dp)
                     )
                     Text(
                         text = "${peer.batteryPercent}%",
-                        color = if (peer.batteryPercent <= 20) p.dangerRed else p.textSecondary,
+                        color = if (peer.batteryPercent <= 20) p.dangerTactical else p.textSecondary,
                         fontSize = 11.sp,
                         maxLines = 1,
                         softWrap = false
@@ -938,17 +899,17 @@ private fun QuickAlertTile(
     emoji: String,
     label: String,
     accent: Color,
-    softBg: Color,
     onClick: () -> Unit
 ) {
+    val p = LocalRiderPalette.current
     Surface(
         modifier = modifier
-            .height(54.dp)
-            .clip(RoundedCornerShape(15.dp))
+            .height(52.dp)
+            .clip(RoundedCornerShape(13.dp))
             .clickable { onClick() },
-        color = softBg,
-        shape = RoundedCornerShape(15.dp),
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.45f))
+        color = p.cardElevated,
+        shape = RoundedCornerShape(13.dp),
+        border = BorderStroke(1.dp, p.cardBorder)
     ) {
         Row(
             modifier = Modifier
@@ -957,13 +918,13 @@ private fun QuickAlertTile(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
-            Text(text = emoji, fontSize = 17.sp)
+            Text(text = emoji, fontSize = 16.sp)
             Spacer(Modifier.width(6.dp))
             Text(
                 text = label,
                 color = accent,
                 fontWeight = FontWeight.ExtraBold,
-                fontSize = 13.sp,
+                fontSize = 12.5.sp,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis

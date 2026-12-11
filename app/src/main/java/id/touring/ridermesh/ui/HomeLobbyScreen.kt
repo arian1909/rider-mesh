@@ -14,6 +14,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -144,70 +146,70 @@ fun HomeLobbyScreen(
                 .fillMaxSize()
                 .padding(contentPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. Brand Top Bar (Left weighted 1f + non-wrapping Guide pill -> NEVER squishes!)
+            // 1. Stealth Metallic Top Bar
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
-                        .size(46.dp)
-                        .clip(RoundedCornerShape(15.dp))
-                        .background(p.heroCtaGradient),
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(p.heroCtaGradient)
+                        .border(1.dp, p.cardBorder, RoundedCornerShape(13.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         Icons.Rounded.Hub,
                         contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(26.dp)
+                        tint = p.heroOnAccent,
+                        modifier = Modifier.size(24.dp)
                     )
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "RiderMesh",
-                        fontSize = 23.sp,
+                        fontSize = 22.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = p.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        maxLines = 1
                     )
                     Text(
                         text = strings.appTagline,
-                        fontSize = 12.sp,
+                        fontSize = 11.5.sp,
                         color = p.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        maxLines = 2,
+                        lineHeight = 15.sp
                     )
                 }
                 Spacer(Modifier.width(10.dp))
                 Surface(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(12.dp))
                         .clickable { onOpenGuide() },
-                    color = p.violetSoftBg,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, p.vividViolet.copy(alpha = 0.45f))
+                    color = p.cardSurface,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, p.cardBorder)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             Icons.AutoMirrored.Rounded.HelpOutline,
                             contentDescription = null,
-                            tint = p.vividViolet,
-                            modifier = Modifier.size(17.dp)
+                            tint = p.accentSilver,
+                            modifier = Modifier.size(16.dp)
                         )
                         Spacer(Modifier.width(5.dp))
                         Text(
                             text = strings.guideBtn,
-                            color = p.vividViolet,
-                            fontSize = 13.sp,
+                            color = p.textPrimary,
+                            fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             softWrap = false
@@ -216,7 +218,7 @@ fun HomeLobbyScreen(
                 }
             }
 
-            // 2. Bilingual (ID / EN) & Theme (System / Light / Dark) Control Strip
+            // 2. Bilingual (ID / EN) & Theme (System / Light / Dark) Switcher
             LanguageAndThemeBar(
                 strings = strings,
                 language = language,
@@ -240,7 +242,7 @@ fun HomeLobbyScreen(
                 onDismissOemHint = onDismissOemHint
             )
 
-            // 4. Eye-Catching Hero CTA: START TOURING CONVOY
+            // 4. Macho Silverstone Hero CTA: START TOURING CONVOY
             HeroCreateConvoyCard(
                 strings = strings,
                 onClick = {
@@ -252,12 +254,12 @@ fun HomeLobbyScreen(
                 }
             )
 
-            // 5. Rejoin Last Convoy (1-Tap Quick Resume)
+            // 5. Rejoin Last Convoy
             if (lastConvoy != null) {
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
+                        .clip(RoundedCornerShape(18.dp))
                         .clickable {
                             if (!readiness.allPermissionsGranted) {
                                 onRequestPermissions()
@@ -266,31 +268,31 @@ fun HomeLobbyScreen(
                             }
                         },
                     color = p.cardSurface,
-                    shape = RoundedCornerShape(20.dp),
-                    border = BorderStroke(1.5.dp, p.electricCyan.copy(alpha = 0.55f))
+                    shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(1.dp, p.cardBorder)
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(16.dp),
+                            .padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(42.dp)
-                                .clip(RoundedCornerShape(13.dp))
-                                .background(p.blueSoftBg),
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(p.silverSoftBg),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Rounded.History, contentDescription = null, tint = p.electricBlue, modifier = Modifier.size(22.dp))
+                            Icon(Icons.Rounded.History, contentDescription = null, tint = p.accentSilver, modifier = Modifier.size(21.dp))
                         }
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = strings.rejoinLastLabel,
-                                color = p.electricCyan,
+                                color = p.textSecondary,
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.SemiBold,
                                 maxLines = 1
                             )
                             Text(
@@ -305,8 +307,8 @@ fun HomeLobbyScreen(
                         Spacer(Modifier.width(8.dp))
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(p.radarAccentGradient)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(p.silverPillGradient)
                                 .padding(horizontal = 14.dp, vertical = 9.dp)
                         ) {
                             Text(
@@ -322,7 +324,7 @@ fun HomeLobbyScreen(
                 }
             }
 
-            // 6. Live Nearby Active Convoys Radar Card
+            // 6. Nearby Active Convoys Radar Card
             NearbyConvoysRadarCard(
                 strings = strings,
                 canScan = readiness.canStartMeshMinimum,
@@ -391,7 +393,7 @@ fun HomeLobbyScreen(
                         onUpdateProfile(nameInput, bikeInput)
                         showEditProfileDialog = false
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = p.electricBlue, contentColor = Color.White)
+                    colors = ButtonDefaults.buttonColors(containerColor = p.accentPrimary, contentColor = p.heroOnAccent)
                 ) {
                     Text(strings.saveBtn, fontWeight = FontWeight.Bold)
                 }
@@ -440,7 +442,7 @@ fun HomeLobbyScreen(
                         showCreateDialog = false
                         onCreateConvoy(groupName, groupPin)
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = p.brandOrange, contentColor = Color.White)
+                    colors = ButtonDefaults.buttonColors(containerColor = p.accentPrimary, contentColor = p.heroOnAccent)
                 ) {
                     Text(strings.startMeshNowBtn, fontWeight = FontWeight.ExtraBold)
                 }
@@ -453,7 +455,7 @@ fun HomeLobbyScreen(
         )
     }
 
-    // Dialog: Enter PIN for Protected Convoy
+    // Dialog: Enter PIN
     pinPromptTarget?.let { target ->
         var enteredPin by remember { mutableStateOf("") }
         var pinError by remember { mutableStateOf(false) }
@@ -496,7 +498,7 @@ fun HomeLobbyScreen(
                             pinError = true
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = p.electricBlue, contentColor = Color.White)
+                    colors = ButtonDefaults.buttonColors(containerColor = p.accentPrimary, contentColor = p.heroOnAccent)
                 ) {
                     Text(strings.joinBtn, fontWeight = FontWeight.Bold)
                 }
@@ -553,7 +555,7 @@ fun HomeLobbyScreen(
                             )
                         )
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = p.electricBlue, contentColor = Color.White)
+                    colors = ButtonDefaults.buttonColors(containerColor = p.accentPrimary, contentColor = p.heroOnAccent)
                 ) {
                     Text(strings.joinMeshBtn, fontWeight = FontWeight.Bold)
                 }
@@ -582,10 +584,9 @@ private fun LanguageAndThemeBar(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Language Pill Toggle: ID | EN
         Surface(
             color = p.cardSurface,
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(13.dp),
             border = BorderStroke(1.dp, p.cardBorder)
         ) {
             Row(modifier = Modifier.padding(3.dp)) {
@@ -593,18 +594,15 @@ private fun LanguageAndThemeBar(
                     val selected = lang == language
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(11.dp))
-                            .background(
-                                if (selected) p.radarAccentGradient
-                                else Brush.linearGradient(listOf(Color.Transparent, Color.Transparent))
-                            )
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (selected) p.accentPrimary else Color.Transparent)
                             .clickable { onSelectLanguage(lang) }
                             .padding(horizontal = 12.dp, vertical = 7.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = lang.shortLabel,
-                            color = if (selected) Color.White else p.textSecondary,
+                            color = if (selected) p.heroOnAccent else p.textSecondary,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 12.sp,
                             maxLines = 1,
@@ -615,11 +613,10 @@ private fun LanguageAndThemeBar(
             }
         }
 
-        // Theme Mode Segmented Selector: System | Light | Dark
         Surface(
             modifier = Modifier.weight(1f),
             color = p.cardSurface,
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(13.dp),
             border = BorderStroke(1.dp, p.cardBorder)
         ) {
             Row(
@@ -638,14 +635,8 @@ private fun LanguageAndThemeBar(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(11.dp))
-                            .background(
-                                if (selected) {
-                                    Brush.horizontalGradient(listOf(p.brandOrange, p.brandCrimson))
-                                } else {
-                                    Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
-                                }
-                            )
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (selected) p.accentPrimary else Color.Transparent)
                             .clickable { onSelectThemeMode(mode) }
                             .padding(horizontal = 6.dp, vertical = 7.dp),
                         contentAlignment = Alignment.Center
@@ -654,13 +645,13 @@ private fun LanguageAndThemeBar(
                             Icon(
                                 icon,
                                 contentDescription = label,
-                                tint = if (selected) Color.White else p.textSecondary,
-                                modifier = Modifier.size(14.dp)
+                                tint = if (selected) p.heroOnAccent else p.textSecondary,
+                                modifier = Modifier.size(13.dp)
                             )
                             Spacer(Modifier.width(4.dp))
                             Text(
                                 text = label,
-                                color = if (selected) Color.White else p.textSecondary,
+                                color = if (selected) p.heroOnAccent else p.textSecondary,
                                 fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
                                 fontSize = 11.sp,
                                 maxLines = 1,
@@ -675,18 +666,21 @@ private fun LanguageAndThemeBar(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HeroCreateConvoyCard(
     strings: AppStrings,
     onClick: () -> Unit
 ) {
+    val p = LocalRiderPalette.current
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(LocalRiderPalette.current.heroCtaGradient)
+            .clip(RoundedCornerShape(22.dp))
+            .background(p.heroCtaGradient)
+            .border(1.dp, p.cardBorder, RoundedCornerShape(22.dp))
             .clickable { onClick() }
-            .padding(20.dp)
+            .padding(18.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(
@@ -695,68 +689,71 @@ private fun HeroCreateConvoyCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(50.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color.White.copy(alpha = 0.22f)),
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(p.heroOnAccent.copy(alpha = 0.12f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         Icons.Rounded.Hub,
                         contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(28.dp)
+                        tint = p.heroOnAccent,
+                        modifier = Modifier.size(25.dp)
                     )
                 }
-                Spacer(Modifier.width(14.dp))
+                Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = strings.createConvoyTitle,
-                        color = Color.White,
+                        color = p.heroOnAccent,
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 17.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        fontSize = 15.5.sp,
+                        maxLines = 2,
+                        lineHeight = 20.sp
                     )
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = strings.createConvoySubtitle,
-                        color = Color.White.copy(alpha = 0.9f),
+                        color = p.heroOnAccent.copy(alpha = 0.8f),
                         fontSize = 12.sp,
-                        maxLines = 2
+                        maxLines = 2,
+                        lineHeight = 16.sp
                     )
                 }
                 Spacer(Modifier.width(8.dp))
                 Box(
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(34.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.22f)),
+                        .background(p.heroOnAccent.copy(alpha = 0.14f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         Icons.AutoMirrored.Rounded.ArrowForward,
                         contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp)
+                        tint = p.heroOnAccent,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
 
-            // Glassmorphic Feature Pills (Zero specific user count!)
-            Row(
+            // FlowRow guarantees zero clipped tags on narrow screens!
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 listOf(strings.chipBikes, strings.chipFullDuplex, strings.chipOffline).forEach { tag ->
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color.Black.copy(alpha = 0.22f))
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(p.heroOnAccent.copy(alpha = 0.12f))
+                            .padding(horizontal = 9.dp, vertical = 5.dp)
                     ) {
                         Text(
                             text = tag,
-                            color = Color.White,
-                            fontSize = 11.sp,
+                            color = p.heroOnAccent,
+                            fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             softWrap = false
@@ -779,8 +776,8 @@ private fun NearbyConvoysRadarCard(
     val p = LocalRiderPalette.current
     val pulseTransition = rememberInfiniteTransition(label = "radarPulse")
     val radarScale by pulseTransition.animateFloat(
-        initialValue = 0.88f,
-        targetValue = 1.18f,
+        initialValue = 0.9f,
+        targetValue = 1.15f,
         animationSpec = infiniteRepeatable(
             animation = tween(1400, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
@@ -790,11 +787,11 @@ private fun NearbyConvoysRadarCard(
 
     Card(
         colors = CardDefaults.cardColors(containerColor = p.cardSurface),
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(20.dp),
         border = BorderStroke(1.dp, p.cardBorder)
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(15.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
@@ -803,17 +800,17 @@ private fun NearbyConvoysRadarCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(13.dp))
-                        .background(p.blueSoftBg),
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(p.silverSoftBg),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         Icons.Rounded.Radar,
                         contentDescription = null,
-                        tint = p.electricCyan,
+                        tint = p.accentSilver,
                         modifier = Modifier
-                            .size(22.dp)
+                            .size(21.dp)
                             .scale(if (canScan) radarScale else 1f)
                     )
                 }
@@ -823,37 +820,37 @@ private fun NearbyConvoysRadarCard(
                         text = strings.nearbyConvoysTitle,
                         color = p.textPrimary,
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 15.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        fontSize = 14.5.sp,
+                        maxLines = 2
                     )
                     Text(
                         text = strings.nearbyConvoysSub,
                         color = p.textSecondary,
                         fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        maxLines = 2,
+                        lineHeight = 14.sp
                     )
                 }
                 Spacer(Modifier.width(8.dp))
                 Surface(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(10.dp))
                         .clickable { onOpenManualCode() },
-                    color = p.blueSoftBg,
-                    shape = RoundedCornerShape(12.dp)
+                    color = p.cardElevated,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, p.cardBorder)
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Rounded.Key, contentDescription = null, tint = p.electricBlue, modifier = Modifier.size(15.dp))
+                        Icon(Icons.Rounded.Key, contentDescription = null, tint = p.accentSilver, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(4.dp))
                         Text(
                             text = strings.enterCodeBtn,
-                            color = p.electricBlue,
+                            color = p.textPrimary,
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.ExtraBold,
+                            fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             softWrap = false
                         )
@@ -865,24 +862,24 @@ private fun NearbyConvoysRadarCard(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(14.dp))
                         .background(p.cardElevated)
-                        .padding(vertical = 18.dp, horizontal = 14.dp),
+                        .padding(vertical = 16.dp, horizontal = 14.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             modifier = Modifier
-                                .size(10.dp)
+                                .size(9.dp)
                                 .scale(if (canScan) radarScale else 1f)
                                 .clip(CircleShape)
-                                .background(if (canScan) p.electricCyan else p.amberAlert)
+                                .background(if (canScan) p.liveTactical else p.amberTactical)
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(
                             text = if (canScan) strings.scanningNearby else strings.enablePermissionsToScan,
                             color = p.textSecondary,
-                            fontSize = 13.sp
+                            fontSize = 12.5.sp
                         )
                     }
                 }
@@ -891,13 +888,13 @@ private fun NearbyConvoysRadarCard(
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         color = p.cardElevated,
-                        shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(1.5.dp, p.electricCyan.copy(alpha = 0.55f))
+                        shape = RoundedCornerShape(15.dp),
+                        border = BorderStroke(1.dp, p.accentSlate.copy(alpha = 0.6f))
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(14.dp),
+                                .padding(13.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
@@ -905,7 +902,7 @@ private fun NearbyConvoysRadarCard(
                                     Icon(
                                         if (convoy.requiresPin) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
                                         contentDescription = null,
-                                        tint = if (convoy.requiresPin) p.amberAlert else p.liveEmerald,
+                                        tint = if (convoy.requiresPin) p.amberTactical else p.liveTactical,
                                         modifier = Modifier.size(15.dp)
                                     )
                                     Spacer(Modifier.width(6.dp))
@@ -913,7 +910,7 @@ private fun NearbyConvoysRadarCard(
                                         text = convoy.convoyName,
                                         color = p.textPrimary,
                                         fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 16.sp,
+                                        fontSize = 15.5.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -929,16 +926,16 @@ private fun NearbyConvoysRadarCard(
                             Spacer(Modifier.width(10.dp))
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(p.radarAccentGradient)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(p.silverPillGradient)
                                     .clickable { onJoinClicked(convoy) }
-                                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                                    .padding(horizontal = 15.dp, vertical = 9.dp)
                             ) {
                                 Text(
                                     text = strings.joinBtn,
                                     color = Color.White,
                                     fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 13.sp,
+                                    fontSize = 12.5.sp,
                                     maxLines = 1,
                                     softWrap = false
                                 )
@@ -968,18 +965,17 @@ private fun RiderAndAudioStudioCard(
 
     Card(
         colors = CardDefaults.cardColors(containerColor = p.cardSurface),
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(20.dp),
         border = BorderStroke(1.dp, p.cardBorder)
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.padding(15.dp),
+            verticalArrangement = Arrangement.spacedBy(11.dp)
         ) {
-            // Rider Identity Tile with Colorful Gradient Avatar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(15.dp))
                     .background(p.cardElevated)
                     .clickable { onEditProfile() }
                     .padding(12.dp),
@@ -987,18 +983,17 @@ private fun RiderAndAudioStudioCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(42.dp)
                         .clip(CircleShape)
-                        .background(
-                            Brush.linearGradient(p.riderAvatarGradients.first())
-                        ),
+                        .background(Brush.linearGradient(p.riderAvatarGradients.first()))
+                        .border(1.dp, p.cardBorder, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = riderName.trim().take(1).uppercase().ifBlank { "R" },
                         color = Color.White,
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 18.sp
+                        fontSize = 17.sp
                     )
                 }
                 Spacer(Modifier.width(12.dp))
@@ -1013,26 +1008,27 @@ private fun RiderAndAudioStudioCard(
                         text = if (bikeLabel.isNotBlank()) "$riderName • $bikeLabel" else riderName,
                         color = p.textPrimary,
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 16.sp,
+                        fontSize = 15.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
                 Spacer(Modifier.width(8.dp))
                 Surface(
-                    color = p.orangeSoftBg,
-                    shape = RoundedCornerShape(10.dp)
+                    color = p.silverSoftBg,
+                    shape = RoundedCornerShape(9.dp),
+                    border = BorderStroke(1.dp, p.cardBorder)
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Rounded.Edit, contentDescription = null, tint = p.brandOrange, modifier = Modifier.size(14.dp))
+                        Icon(Icons.Rounded.Edit, contentDescription = null, tint = p.accentSilver, modifier = Modifier.size(13.dp))
                         Spacer(Modifier.width(4.dp))
                         Text(
                             text = strings.editBtn,
-                            color = p.brandOrange,
-                            fontSize = 12.sp,
+                            color = p.textPrimary,
+                            fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             softWrap = false
@@ -1041,14 +1037,12 @@ private fun RiderAndAudioStudioCard(
                 }
             }
 
-            // Headset / TWS Auto-Detection Row (Clean, zero text squeeze!)
             Surface(
-                color = if (audioGear.isHeadsetConnected) p.emeraldSoftBg else p.orangeSoftBg,
-                shape = RoundedCornerShape(16.dp),
+                color = if (audioGear.isHeadsetConnected) p.tacticalGreenBg else p.cardElevated,
+                shape = RoundedCornerShape(15.dp),
                 border = BorderStroke(
                     1.dp,
-                    if (audioGear.isHeadsetConnected) p.liveEmerald.copy(alpha = 0.4f)
-                    else p.amberAlert.copy(alpha = 0.4f)
+                    if (audioGear.isHeadsetConnected) p.liveTactical.copy(alpha = 0.5f) else p.cardBorder
                 )
             ) {
                 Row(
@@ -1059,19 +1053,16 @@ private fun RiderAndAudioStudioCard(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(38.dp)
                             .clip(CircleShape)
-                            .background(
-                                if (audioGear.isHeadsetConnected) p.liveEmerald.copy(alpha = 0.2f)
-                                else p.amberAlert.copy(alpha = 0.2f)
-                            ),
+                            .background(if (audioGear.isHeadsetConnected) p.liveTactical.copy(alpha = 0.2f) else p.bronzeSoftBg),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             Icons.Rounded.HeadsetMic,
                             contentDescription = null,
-                            tint = if (audioGear.isHeadsetConnected) p.liveEmerald else p.amberAlert,
-                            modifier = Modifier.size(21.dp)
+                            tint = if (audioGear.isHeadsetConnected) p.liveTactical else p.amberTactical,
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                     Spacer(Modifier.width(10.dp))
@@ -1085,60 +1076,52 @@ private fun RiderAndAudioStudioCard(
                             text = title,
                             color = p.textPrimary,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            fontSize = 13.5.sp,
+                            maxLines = 2
                         )
                         Text(
                             text = if (audioGear.isHeadsetConnected) strings.btConnectedHint else strings.btDisconnectedHint,
-                            color = if (audioGear.isHeadsetConnected) p.liveEmerald else p.amberAlert,
+                            color = if (audioGear.isHeadsetConnected) p.liveTactical else p.textSecondary,
                             fontSize = 11.sp,
                             lineHeight = 15.sp
                         )
                     }
                     if (!audioGear.isHeadsetConnected) {
                         Spacer(Modifier.width(8.dp))
-                        Surface(
+                        Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(11.dp))
-                                .clickable { onPairBluetooth() },
-                            color = p.brandOrange,
-                            shape = RoundedCornerShape(11.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(p.silverPillGradient)
+                                .clickable { onPairBluetooth() }
                         ) {
                             Text(
                                 text = strings.pairBtBtn,
                                 color = Color.White,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.5.sp,
                                 maxLines = 1,
                                 softWrap = false,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp)
                             )
                         }
                     }
                 }
             }
 
-            // Built-in Auto Wind & Noise Reduction Badge + Live Multi-Bar Equalizer Test
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(p.violetSoftBg)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(p.slateSoftBg)
                     .padding(horizontal = 12.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    Icons.Rounded.AutoAwesome,
-                    contentDescription = null,
-                    tint = p.vividViolet,
-                    modifier = Modifier.size(17.dp)
-                )
+                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = p.accentSilver, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = strings.autoNoiseBadge,
-                    color = p.vividViolet,
-                    fontWeight = FontWeight.Bold,
+                    color = p.textSecondary,
+                    fontWeight = FontWeight.SemiBold,
                     fontSize = 12.sp
                 )
             }
@@ -1146,14 +1129,11 @@ private fun RiderAndAudioStudioCard(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(13.dp))
                     .clickable { onToggleMicTest() },
                 color = p.cardElevated,
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(
-                    1.dp,
-                    if (isMicTesting) p.electricCyan else p.cardBorder
-                )
+                shape = RoundedCornerShape(13.dp),
+                border = BorderStroke(1.dp, if (isMicTesting) p.accentSilver else p.cardBorder)
             ) {
                 Row(
                     modifier = Modifier
@@ -1165,8 +1145,8 @@ private fun RiderAndAudioStudioCard(
                     Icon(
                         if (isMicTesting) Icons.Rounded.Stop else Icons.Rounded.Mic,
                         contentDescription = null,
-                        tint = if (isMicTesting) p.brandCrimson else p.electricCyan,
-                        modifier = Modifier.size(19.dp)
+                        tint = if (isMicTesting) p.dangerTactical else p.accentSilver,
+                        modifier = Modifier.size(18.dp)
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
@@ -1183,10 +1163,10 @@ private fun RiderAndAudioStudioCard(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SpectrumBarsVisualizer(level = micLevel, active = micVoiceActive)
                     Text(
-                        text = if (micVoiceActive) "🟢 ${strings.testMicDetected}" else "🔇 ${strings.testMicFiltering}",
+                        text = if (micVoiceActive) "● ${strings.testMicDetected}" else "○ ${strings.testMicFiltering}",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (micVoiceActive) p.liveEmerald else p.textSecondary
+                        color = if (micVoiceActive) p.liveTactical else p.textSecondary
                     )
                 }
             }
@@ -1201,8 +1181,6 @@ fun SpectrumBarsVisualizer(
     barCount: Int = 16
 ) {
     val p = LocalRiderPalette.current
-    val barColors = listOf(p.liveEmerald, p.electricCyan, p.electricBlue, p.vividViolet, p.brandCrimson)
-
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1220,13 +1198,12 @@ fun SpectrumBarsVisualizer(
             } else {
                 (level * waveShape * 0.6f).coerceIn(0.12f, 0.28f)
             }
-            val colorIdx = ((i.toFloat() / barCount) * barColors.size).toInt().coerceIn(0, barColors.lastIndex)
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight(barFraction)
                     .clip(RoundedCornerShape(4.dp))
-                    .background(if (active) barColors[colorIdx] else p.textSecondary.copy(alpha = 0.35f))
+                    .background(if (active) p.accentSilver else p.textSecondary.copy(alpha = 0.35f))
             )
         }
     }
@@ -1252,39 +1229,25 @@ private fun AutomatedReadinessCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .background(p.readyBannerGradient)
-                .border(1.dp, p.liveEmerald.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .border(1.dp, p.liveTactical.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+                .padding(horizontal = 15.dp, vertical = 12.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
+                        .size(32.dp)
                         .clip(CircleShape)
-                        .background(p.liveEmerald.copy(alpha = 0.2f)),
+                        .background(p.tacticalGreenBg),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        Icons.Rounded.CheckCircle,
-                        contentDescription = null,
-                        tint = p.liveEmerald,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = p.liveTactical, modifier = Modifier.size(19.dp))
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = strings.readyBannerTitle,
-                        color = p.textPrimary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                    Text(
-                        text = strings.readyBannerSubtitle,
-                        color = p.textSecondary,
-                        fontSize = 11.sp
-                    )
+                    Text(text = strings.readyBannerTitle, color = p.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(text = strings.readyBannerSubtitle, color = p.textSecondary, fontSize = 11.sp, lineHeight = 15.sp)
                 }
             }
         }
@@ -1293,114 +1256,51 @@ private fun AutomatedReadinessCard(
 
     Card(
         colors = CardDefaults.cardColors(containerColor = p.cardSurface),
-        shape = RoundedCornerShape(22.dp),
-        border = BorderStroke(1.5.dp, p.brandOrange.copy(alpha = 0.55f))
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, p.amberTactical.copy(alpha = 0.6f))
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(15.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Tune, contentDescription = null, tint = p.brandOrange, modifier = Modifier.size(20.dp))
+                Icon(Icons.Rounded.Tune, contentDescription = null, tint = p.amberTactical, modifier = Modifier.size(19.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(
-                    text = strings.setupCardTitle,
-                    color = p.textPrimary,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 15.sp
-                )
+                Text(text = strings.setupCardTitle, color = p.textPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 14.5.sp)
             }
 
             if (!readiness.allPermissionsGranted) {
-                SetupActionRow(
-                    icon = Icons.Rounded.Security,
-                    accent = p.vividViolet,
-                    softBg = p.violetSoftBg,
-                    title = strings.setupPermTitle,
-                    subtitle = strings.setupPermSub,
-                    actionLabel = strings.setupPermBtn,
-                    onClick = onRequestPermissions
-                )
+                SetupActionRow(Icons.Rounded.Security, strings.setupPermTitle, strings.setupPermSub, strings.setupPermBtn, onRequestPermissions)
             }
-
             if (!readiness.isWifiEnabled) {
-                SetupActionRow(
-                    icon = Icons.Rounded.Wifi,
-                    accent = p.electricBlue,
-                    softBg = p.blueSoftBg,
-                    title = strings.setupWifiTitle,
-                    subtitle = strings.setupWifiSub,
-                    actionLabel = strings.setupWifiBtn,
-                    onClick = onEnableWifi
-                )
+                SetupActionRow(Icons.Rounded.Wifi, strings.setupWifiTitle, strings.setupWifiSub, strings.setupWifiBtn, onEnableWifi)
             }
-
             if (!readiness.isBluetoothEnabled) {
-                SetupActionRow(
-                    icon = Icons.Rounded.Bluetooth,
-                    accent = p.electricCyan,
-                    softBg = p.blueSoftBg,
-                    title = strings.setupBtTitle,
-                    subtitle = strings.setupBtSub,
-                    actionLabel = strings.setupBtBtn,
-                    onClick = onEnableBluetooth
-                )
+                SetupActionRow(Icons.Rounded.Bluetooth, strings.setupBtTitle, strings.setupBtSub, strings.setupBtBtn, onEnableBluetooth)
             }
-
             if (!readiness.isLocationEnabled) {
-                SetupActionRow(
-                    icon = Icons.Rounded.LocationOn,
-                    accent = p.brandOrange,
-                    softBg = p.orangeSoftBg,
-                    title = strings.setupLocTitle,
-                    subtitle = strings.setupLocSub,
-                    actionLabel = strings.setupLocBtn,
-                    onClick = onEnableLocation
-                )
+                SetupActionRow(Icons.Rounded.LocationOn, strings.setupLocTitle, strings.setupLocSub, strings.setupLocBtn, onEnableLocation)
             }
-
             if (!readiness.isIgnoringBatteryOptimizations) {
-                SetupActionRow(
-                    icon = Icons.Rounded.BatterySaver,
-                    accent = p.liveEmerald,
-                    softBg = p.emeraldSoftBg,
-                    title = strings.setupBatTitle,
-                    subtitle = strings.setupBatSub,
-                    actionLabel = strings.setupBatBtn,
-                    onClick = onUnlockBatteryOptimization
-                )
+                SetupActionRow(Icons.Rounded.BatterySaver, strings.setupBatTitle, strings.setupBatSub, strings.setupBatBtn, onUnlockBatteryOptimization)
             }
 
             if (readiness.isFullyReadyForRide && !hasDismissedOemHint) {
-                Surface(
-                    color = p.cardElevated,
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                Surface(color = p.cardElevated, shape = RoundedCornerShape(14.dp)) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = "💡 ${readiness.oemGuide.title(language)} (${readiness.oemGuide.brandName})",
-                            color = p.amberAlert,
+                            text = "${readiness.oemGuide.title(language)} (${readiness.oemGuide.brandName})",
+                            color = p.amberTactical,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp
                         )
-                        Text(
-                            text = readiness.oemGuide.steps(language),
-                            color = p.textSecondary,
-                            fontSize = 12.sp,
-                            lineHeight = 17.sp
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End
-                        ) {
+                        Text(text = readiness.oemGuide.steps(language), color = p.textSecondary, fontSize = 12.sp, lineHeight = 17.sp)
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                             TextButton(onClick = onOpenOemSettings) {
-                                Text(strings.openSettingsBtn, color = p.electricBlue, fontWeight = FontWeight.Bold)
+                                Text(strings.openSettingsBtn, color = p.textPrimary, fontWeight = FontWeight.Bold)
                             }
                             TextButton(onClick = onDismissOemHint) {
-                                Text(strings.doneConfiguredBtn, color = p.textSecondary)
+                                Text(strings.doneConfiguredBtn, color = p.liveTactical, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -1413,18 +1313,13 @@ private fun AutomatedReadinessCard(
 @Composable
 private fun SetupActionRow(
     icon: ImageVector,
-    accent: Color,
-    softBg: Color,
     title: String,
     subtitle: String,
     actionLabel: String,
     onClick: () -> Unit
 ) {
     val p = LocalRiderPalette.current
-    Surface(
-        color = p.cardElevated,
-        shape = RoundedCornerShape(15.dp)
-    ) {
+    Surface(color = p.cardElevated, shape = RoundedCornerShape(14.dp)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1433,12 +1328,12 @@ private fun SetupActionRow(
         ) {
             Box(
                 modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(softBg),
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(p.bronzeSoftBg),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+                Icon(icon, contentDescription = null, tint = p.amberTactical, modifier = Modifier.size(19.dp))
             }
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -1448,8 +1343,8 @@ private fun SetupActionRow(
             Spacer(Modifier.width(8.dp))
             Button(
                 onClick = onClick,
-                colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color.White),
-                shape = RoundedCornerShape(11.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = p.accentPrimary, contentColor = p.heroOnAccent),
+                shape = RoundedCornerShape(10.dp),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
             ) {
                 Text(actionLabel, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp, maxLines = 1, softWrap = false)

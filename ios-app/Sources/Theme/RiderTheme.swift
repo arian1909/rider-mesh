@@ -9,47 +9,54 @@ struct RiderPalette {
     let cardBorder: Color
     let textPrimary: Color
     let textSecondary: Color
-    let brandOrange: Color
-    let brandCrimson: Color
-    let electricBlue: Color
-    let electricCyan: Color
-    let vividViolet: Color
-    let liveEmerald: Color
-    let amberAlert: Color
-    let dangerRed: Color
-    let emeraldSoftBg: Color
-    let blueSoftBg: Color
-    let orangeSoftBg: Color
-    let violetSoftBg: Color
+    let accentPrimary: Color
+    let accentSilver: Color
+    let accentSlate: Color
+    let liveTactical: Color
+    let amberTactical: Color
+    let dangerTactical: Color
+    let heroOnAccent: Color
+    let tacticalGreenBg: Color
+    let slateSoftBg: Color
+    let bronzeSoftBg: Color
+    let silverSoftBg: Color
     let dangerSoftBg: Color
 
     var heroCtaGradient: LinearGradient {
-        LinearGradient(
-            colors: [Color(hex: 0xFF6B00), Color(hex: 0xFF2E63), Color(hex: 0x8B5CF6)],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
+        if isDark {
+            return LinearGradient(
+                colors: [Color(hex: 0xD8DEE9), Color(hex: 0x9AA3B2), Color(hex: 0x6E7785)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        } else {
+            return LinearGradient(
+                colors: [Color(hex: 0x2D333E), Color(hex: 0x1B1F27), Color(hex: 0x101217)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        }
     }
 
     var activeMicGradient: LinearGradient {
         LinearGradient(
-            colors: [Color(hex: 0x059669), Color(hex: 0x06B6D4), Color(hex: 0x2563EB)],
+            colors: [Color(hex: 0x2A313D), Color(hex: 0x1C212A), Color(hex: 0x12151B)],
             startPoint: .topLeading,
             endPoint: .bottomTrailing
         )
     }
 
     var mutedMicGradient: LinearGradient {
-        LinearGradient(
-            colors: [Color(hex: 0xDC2626), Color(hex: 0xE11D48)],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
+        if isDark {
+            return LinearGradient(colors: [Color(hex: 0x5A2529), Color(hex: 0x3A181B)], startPoint: .topLeading, endPoint: .bottomTrailing)
+        } else {
+            return LinearGradient(colors: [Color(hex: 0x8C2D32), Color(hex: 0x642024)], startPoint: .topLeading, endPoint: .bottomTrailing)
+        }
     }
 
-    var radarAccentGradient: LinearGradient {
+    var silverPillGradient: LinearGradient {
         LinearGradient(
-            colors: [Color(hex: 0x2563EB), Color(hex: 0x06B6D4)],
+            colors: isDark ? [Color(hex: 0x4B5563), Color(hex: 0x303642)] : [Color(hex: 0x374151), Color(hex: 0x1F2937)],
             startPoint: .leading,
             endPoint: .trailing
         )
@@ -57,67 +64,65 @@ struct RiderPalette {
 
     var readyBannerGradient: LinearGradient {
         if isDark {
-            return LinearGradient(colors: [Color(hex: 0x064E3B), Color(hex: 0x0F3D5E)], startPoint: .leading, endPoint: .trailing)
+            return LinearGradient(colors: [Color(hex: 0x181D25), Color(hex: 0x12151B)], startPoint: .leading, endPoint: .trailing)
         } else {
-            return LinearGradient(colors: [Color(hex: 0xD1FAE5), Color(hex: 0xE0F2FE)], startPoint: .leading, endPoint: .trailing)
+            return LinearGradient(colors: [Color(hex: 0xF0F2F5), Color(hex: 0xE4E8EE)], startPoint: .leading, endPoint: .trailing)
         }
     }
 
     static let avatarGradients: [[Color]] = [
-        [Color(hex: 0xFF6B00), Color(hex: 0xFF2E63)],
-        [Color(hex: 0x2563EB), Color(hex: 0x06B6D4)],
-        [Color(hex: 0x7C3AED), Color(hex: 0xEC4899)],
-        [Color(hex: 0x059669), Color(hex: 0x14B8A6)],
-        [Color(hex: 0xD97706), Color(hex: 0xF59E0B)],
-        [Color(hex: 0x4F46E5), Color(hex: 0x38BDF8)]
+        [Color(hex: 0x4B5563), Color(hex: 0x1F2937)],
+        [Color(hex: 0x64748B), Color(hex: 0x334155)],
+        [Color(hex: 0x52525B), Color(hex: 0x27272A)],
+        [Color(hex: 0x3F4E4F), Color(hex: 0x2C3639)],
+        [Color(hex: 0x57534E), Color(hex: 0x292524)],
+        [Color(hex: 0x475569), Color(hex: 0x1E293B)]
     ]
 
     static let dark = RiderPalette(
         isDark: true,
-        bgCanvas: Color(hex: 0x080C18),
-        bgTopGlow: Color(hex: 0x152244),
-        cardSurface: Color(hex: 0x11192E),
-        cardElevated: Color(hex: 0x192440),
-        cardBorder: Color(hex: 0x273659),
-        textPrimary: Color(hex: 0xF8FAFC),
-        textSecondary: Color(hex: 0x9FB0CC),
-        brandOrange: Color(hex: 0xFF7A18),
-        brandCrimson: Color(hex: 0xFF3366),
-        electricBlue: Color(hex: 0x3B82F6),
-        electricCyan: Color(hex: 0x06B6D4),
-        vividViolet: Color(hex: 0x8B5CF6),
-        liveEmerald: Color(hex: 0x10B981),
-        amberAlert: Color(hex: 0xF59E0B),
-        dangerRed: Color(hex: 0xEF4444),
-        emeraldSoftBg: Color(hex: 0x0A2E26),
-        blueSoftBg: Color(hex: 0x102849),
-        orangeSoftBg: Color(hex: 0x362010),
-        violetSoftBg: Color(hex: 0x241845),
-        dangerSoftBg: Color(hex: 0x3B131C)
+        bgCanvas: Color(hex: 0x0A0B0E),
+        bgTopGlow: Color(hex: 0x171A21),
+        cardSurface: Color(hex: 0x13161C),
+        cardElevated: Color(hex: 0x1B1F27),
+        cardBorder: Color(hex: 0x2B313D),
+        textPrimary: Color(hex: 0xF1F3F6),
+        textSecondary: Color(hex: 0x9CA3AF),
+        accentPrimary: Color(hex: 0xD1D5DB),
+        accentSilver: Color(hex: 0xAEB6C2),
+        accentSlate: Color(hex: 0x7D899B),
+        liveTactical: Color(hex: 0x4E9F76),
+        amberTactical: Color(hex: 0xC8963E),
+        dangerTactical: Color(hex: 0xC95454),
+        heroOnAccent: Color(hex: 0x0D0F13),
+        tacticalGreenBg: Color(hex: 0x12231B),
+        slateSoftBg: Color(hex: 0x1E242E),
+        bronzeSoftBg: Color(hex: 0x272014),
+        silverSoftBg: Color(hex: 0x222731),
+        dangerSoftBg: Color(hex: 0x2B1719)
     )
 
     static let light = RiderPalette(
         isDark: false,
-        bgCanvas: Color(hex: 0xF2F6FC),
-        bgTopGlow: Color(hex: 0xDCE8FF),
-        cardSurface: Color(hex: 0xFFFFFF),
-        cardElevated: Color(hex: 0xF1F5FB),
-        cardBorder: Color(hex: 0xD8E2F0),
-        textPrimary: Color(hex: 0x0F172A),
-        textSecondary: Color(hex: 0x475569),
-        brandOrange: Color(hex: 0xEA580C),
-        brandCrimson: Color(hex: 0xE11D48),
-        electricBlue: Color(hex: 0x2563EB),
-        electricCyan: Color(hex: 0x0284C7),
-        vividViolet: Color(hex: 0x7C3AED),
-        liveEmerald: Color(hex: 0x059669),
-        amberAlert: Color(hex: 0xD97706),
-        dangerRed: Color(hex: 0xDC2626),
-        emeraldSoftBg: Color(hex: 0xD1FAE5),
-        blueSoftBg: Color(hex: 0xDBEAFE),
-        orangeSoftBg: Color(hex: 0xFFEDD5),
-        violetSoftBg: Color(hex: 0xEDE9FE),
-        dangerSoftBg: Color(hex: 0xFEE2E2)
+        bgCanvas: Color(hex: 0xE7EAEF),
+        bgTopGlow: Color(hex: 0xD7DCE4),
+        cardSurface: Color(hex: 0xF6F7F9),
+        cardElevated: Color(hex: 0xEBEEF3),
+        cardBorder: Color(hex: 0xCBD2DC),
+        textPrimary: Color(hex: 0x111318),
+        textSecondary: Color(hex: 0x4B5563),
+        accentPrimary: Color(hex: 0x1F242D),
+        accentSilver: Color(hex: 0x525B6B),
+        accentSlate: Color(hex: 0x3E4959),
+        liveTactical: Color(hex: 0x2E7D58),
+        amberTactical: Color(hex: 0x9A6B21),
+        dangerTactical: Color(hex: 0xB33939),
+        heroOnAccent: Color(hex: 0xF8FAFC),
+        tacticalGreenBg: Color(hex: 0xDCEBE2),
+        slateSoftBg: Color(hex: 0xDDE2EA),
+        bronzeSoftBg: Color(hex: 0xEFE5D3),
+        silverSoftBg: Color(hex: 0xE1E5EC),
+        dangerSoftBg: Color(hex: 0xF2DCDC)
     )
 }
 

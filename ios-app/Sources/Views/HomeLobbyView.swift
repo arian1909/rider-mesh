@@ -31,16 +31,17 @@ struct HomeLobbyView: View {
             .ignoresSafeArea()
 
             ScrollView {
-                VStack(spacing: 16) {
-                    // 1. Header Bar
+                VStack(spacing: 14) {
+                    // 1. Stealth Metallic Top Bar
                     HStack(spacing: 12) {
                         ZStack {
-                            RoundedRectangle(cornerRadius: 14)
+                            RoundedRectangle(cornerRadius: 13)
                                 .fill(palette.heroCtaGradient)
                                 .frame(width: 44, height: 44)
+                                .overlay(RoundedRectangle(cornerRadius: 13).stroke(palette.cardBorder, lineWidth: 1))
                             Image(systemName: "point.3.connected.trianglepath.dotted")
                                 .font(.title3.bold())
-                                .foregroundColor(.white)
+                                .foregroundColor(palette.heroOnAccent)
                         }
 
                         VStack(alignment: .leading, spacing: 2) {
@@ -51,7 +52,7 @@ struct HomeLobbyView: View {
                             Text(s.appTagline)
                                 .font(.caption)
                                 .foregroundColor(palette.textSecondary)
-                                .lineLimit(1)
+                                .lineLimit(2)
                         }
                         Spacer()
 
@@ -61,12 +62,12 @@ struct HomeLobbyView: View {
                                 Text(s.guideBtn)
                             }
                             .font(.caption.bold())
-                            .foregroundColor(palette.vividViolet)
-                            .padding(.horizontal, 12)
+                            .foregroundColor(palette.textPrimary)
+                            .padding(.horizontal, 11)
                             .padding(.vertical, 8)
-                            .background(palette.violetSoftBg)
-                            .cornerRadius(13)
-                            .overlay(RoundedRectangle(cornerRadius: 13).stroke(palette.vividViolet.opacity(0.4), lineWidth: 1))
+                            .background(palette.cardSurface)
+                            .cornerRadius(12)
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.cardBorder, lineWidth: 1))
                         }
                         .fixedSize()
                     }
@@ -77,7 +78,7 @@ struct HomeLobbyView: View {
                     // 3. Mic Permission / Ready Banner
                     readinessBanner
 
-                    // 4. Hero Start Convoy CTA
+                    // 4. Macho Silverstone Hero CTA
                     heroCreateConvoyCard
 
                     // 5. Quick Rejoin Last Convoy
@@ -88,15 +89,15 @@ struct HomeLobbyView: View {
                             HStack(spacing: 12) {
                                 Image(systemName: "clock.arrow.circlepath")
                                     .font(.title3)
-                                    .foregroundColor(palette.electricBlue)
-                                    .frame(width: 42, height: 42)
-                                    .background(palette.blueSoftBg)
+                                    .foregroundColor(palette.accentSilver)
+                                    .frame(width: 40, height: 40)
+                                    .background(palette.silverSoftBg)
                                     .cornerRadius(12)
 
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(s.rejoinLastLabel)
                                         .font(.caption2.bold())
-                                        .foregroundColor(palette.electricCyan)
+                                        .foregroundColor(palette.textSecondary)
                                     Text("\(last.convoyName) • \(last.convoyId)")
                                         .font(.subheadline.bold())
                                         .foregroundColor(palette.textPrimary)
@@ -108,14 +109,14 @@ struct HomeLobbyView: View {
                                     .foregroundColor(.white)
                                     .padding(.horizontal, 14)
                                     .padding(.vertical, 8)
-                                    .background(palette.radarAccentGradient)
-                                    .cornerRadius(11)
+                                    .background(palette.silverPillGradient)
+                                    .cornerRadius(10)
                                     .fixedSize()
                             }
                             .padding(14)
                             .background(palette.cardSurface)
-                            .cornerRadius(20)
-                            .overlay(RoundedRectangle(cornerRadius: 20).stroke(palette.electricCyan.opacity(0.5), lineWidth: 1.5))
+                            .cornerRadius(18)
+                            .overlay(RoundedRectangle(cornerRadius: 18).stroke(palette.cardBorder, lineWidth: 1))
                         }
                     }
 
@@ -145,15 +146,10 @@ struct HomeLobbyView: View {
                     } label: {
                         Text(lang.shortLabel)
                             .font(.caption.bold())
-                            .foregroundColor(selected ? .white : palette.textSecondary)
+                            .foregroundColor(selected ? palette.heroOnAccent : palette.textSecondary)
                             .padding(.horizontal, 11)
                             .padding(.vertical, 7)
-                            .background(
-                                Group {
-                                    if selected { palette.radarAccentGradient }
-                                    else { Color.clear }
-                                }
-                            )
+                            .background(selected ? palette.accentPrimary : Color.clear)
                             .cornerRadius(10)
                     }
                 }
@@ -184,18 +180,10 @@ struct HomeLobbyView: View {
                 Image(systemName: icon).font(.caption2)
                 Text(label).font(.caption2.bold()).lineLimit(1)
             }
-            .foregroundColor(selected ? .white : palette.textSecondary)
+            .foregroundColor(selected ? palette.heroOnAccent : palette.textSecondary)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 7)
-            .background(
-                Group {
-                    if selected {
-                        LinearGradient(colors: [palette.brandOrange, palette.brandCrimson], startPoint: .leading, endPoint: .trailing)
-                    } else {
-                        Color.clear
-                    }
-                }
-            )
+            .background(selected ? palette.accentPrimary : Color.clear)
             .cornerRadius(10)
         }
     }
@@ -206,7 +194,7 @@ struct HomeLobbyView: View {
                 HStack(spacing: 12) {
                     Image(systemName: "checkmark.seal.fill")
                         .font(.title3)
-                        .foregroundColor(palette.liveEmerald)
+                        .foregroundColor(palette.liveTactical)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(s.readyBannerTitle)
                             .font(.subheadline.bold())
@@ -219,16 +207,16 @@ struct HomeLobbyView: View {
                 }
                 .padding(14)
                 .background(palette.readyBannerGradient)
-                .cornerRadius(18)
-                .overlay(RoundedRectangle(cornerRadius: 18).stroke(palette.liveEmerald.opacity(0.45), lineWidth: 1))
+                .cornerRadius(16)
+                .overlay(RoundedRectangle(cornerRadius: 16).stroke(palette.liveTactical.opacity(0.45), lineWidth: 1))
             } else {
                 HStack(spacing: 12) {
                     Image(systemName: "mic.badge.plus")
                         .font(.title3)
-                        .foregroundColor(palette.brandOrange)
-                        .frame(width: 38, height: 38)
-                        .background(palette.orangeSoftBg)
-                        .cornerRadius(11)
+                        .foregroundColor(palette.amberTactical)
+                        .frame(width: 36, height: 36)
+                        .background(palette.bronzeSoftBg)
+                        .cornerRadius(10)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(s.setupMicTitle)
                             .font(.subheadline.bold())
@@ -243,10 +231,10 @@ struct HomeLobbyView: View {
                     } label: {
                         Text(s.setupAllowBtn)
                             .font(.caption.bold())
-                            .foregroundColor(.white)
+                            .foregroundColor(palette.heroOnAccent)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 8)
-                            .background(palette.brandOrange)
+                            .background(palette.accentPrimary)
                             .cornerRadius(10)
                     }
                     .fixedSize()
@@ -254,7 +242,7 @@ struct HomeLobbyView: View {
                 .padding(14)
                 .background(palette.cardSurface)
                 .cornerRadius(18)
-                .overlay(RoundedRectangle(cornerRadius: 18).stroke(palette.brandOrange.opacity(0.5), lineWidth: 1.5))
+                .overlay(RoundedRectangle(cornerRadius: 18).stroke(palette.amberTactical.opacity(0.6), lineWidth: 1))
             }
         }
     }
@@ -270,49 +258,52 @@ struct HomeLobbyView: View {
             }
         } label: {
             VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 14) {
+                HStack(spacing: 12) {
                     Image(systemName: "antenna.radiowaves.left.and.right")
-                        .font(.title2.bold())
-                        .foregroundColor(.white)
-                        .frame(width: 48, height: 48)
-                        .background(Color.white.opacity(0.22))
+                        .font(.title3.bold())
+                        .foregroundColor(palette.heroOnAccent)
+                        .frame(width: 46, height: 46)
+                        .background(palette.heroOnAccent.opacity(0.12))
                         .cornerRadius(14)
 
                     VStack(alignment: .leading, spacing: 3) {
                         Text(s.createConvoyTitle)
-                            .font(.headline.bold())
-                            .foregroundColor(.white)
-                            .lineLimit(1)
+                            .font(.subheadline.bold())
+                            .foregroundColor(palette.heroOnAccent)
+                            .lineLimit(2)
                         Text(s.createConvoySubtitle)
                             .font(.caption)
-                            .foregroundColor(.white.opacity(0.9))
+                            .foregroundColor(palette.heroOnAccent.opacity(0.8))
                             .multilineTextAlignment(.leading)
+                            .lineLimit(2)
                     }
                     Spacer()
                     Image(systemName: "arrow.right")
                         .font(.body.bold())
-                        .foregroundColor(.white)
-                        .padding(10)
-                        .background(Color.white.opacity(0.22))
+                        .foregroundColor(palette.heroOnAccent)
+                        .padding(9)
+                        .background(palette.heroOnAccent.opacity(0.14))
                         .clipShape(Circle())
                 }
 
-                HStack(spacing: 8) {
+                HStack(spacing: 6) {
                     ForEach([s.chipBikes, s.chipFullDuplex, s.chipOffline], id: \.self) { tag in
                         Text(tag)
-                            .font(.caption2.bold())
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 10)
+                            .font(.system(size: 10.5, weight: .bold))
+                            .foregroundColor(palette.heroOnAccent)
+                            .padding(.horizontal, 8)
                             .padding(.vertical, 5)
-                            .background(Color.black.opacity(0.22))
-                            .cornerRadius(9)
+                            .background(palette.heroOnAccent.opacity(0.12))
+                            .cornerRadius(8)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                     }
                 }
             }
             .padding(18)
             .background(palette.heroCtaGradient)
-            .cornerRadius(24)
+            .cornerRadius(22)
+            .overlay(RoundedRectangle(cornerRadius: 22).stroke(palette.cardBorder, lineWidth: 1))
         }
     }
 
@@ -321,18 +312,20 @@ struct HomeLobbyView: View {
             HStack {
                 Image(systemName: "dot.radiowaves.left.and.right")
                     .font(.title3)
-                    .foregroundColor(palette.electricCyan)
+                    .foregroundColor(palette.accentSilver)
                     .frame(width: 38, height: 38)
-                    .background(palette.blueSoftBg)
-                    .cornerRadius(12)
+                    .background(palette.silverSoftBg)
+                    .cornerRadius(11)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(s.nearbyConvoysTitle)
                         .font(.subheadline.bold())
                         .foregroundColor(palette.textPrimary)
+                        .lineLimit(2)
                     Text(s.nearbyConvoysSub)
                         .font(.caption2)
                         .foregroundColor(palette.textSecondary)
+                        .lineLimit(2)
                 }
                 Spacer()
                 Button {
@@ -344,11 +337,12 @@ struct HomeLobbyView: View {
                         Image(systemName: "key.fill").font(.caption2)
                         Text(s.enterCodeBtn).font(.caption.bold())
                     }
-                    .foregroundColor(palette.electricBlue)
+                    .foregroundColor(palette.textPrimary)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 7)
-                    .background(palette.blueSoftBg)
-                    .cornerRadius(11)
+                    .background(palette.cardElevated)
+                    .cornerRadius(10)
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.cardBorder, lineWidth: 1))
                 }
                 .fixedSize()
             }
@@ -356,7 +350,7 @@ struct HomeLobbyView: View {
             if viewModel.discoveredConvoys.isEmpty {
                 HStack(spacing: 10) {
                     Circle()
-                        .fill(palette.electricCyan)
+                        .fill(palette.liveTactical)
                         .frame(width: 9, height: 9)
                     Text(s.scanningNearby)
                         .font(.caption)
@@ -365,7 +359,7 @@ struct HomeLobbyView: View {
                 }
                 .padding(16)
                 .background(palette.cardElevated)
-                .cornerRadius(15)
+                .cornerRadius(14)
             } else {
                 ForEach(viewModel.discoveredConvoys) { convoy in
                     HStack {
@@ -373,7 +367,7 @@ struct HomeLobbyView: View {
                             HStack(spacing: 6) {
                                 Image(systemName: convoy.requiresPin ? "lock.fill" : "lock.open.fill")
                                     .font(.caption)
-                                    .foregroundColor(convoy.requiresPin ? palette.amberAlert : palette.liveEmerald)
+                                    .foregroundColor(convoy.requiresPin ? palette.amberTactical : palette.liveTactical)
                                 Text(convoy.convoyName)
                                     .font(.subheadline.bold())
                                     .foregroundColor(palette.textPrimary)
@@ -399,26 +393,26 @@ struct HomeLobbyView: View {
                                 .foregroundColor(.white)
                                 .padding(.horizontal, 15)
                                 .padding(.vertical, 9)
-                                .background(palette.radarAccentGradient)
-                                .cornerRadius(11)
+                                .background(palette.silverPillGradient)
+                                .cornerRadius(10)
                         }
                         .fixedSize()
                     }
                     .padding(13)
                     .background(palette.cardElevated)
-                    .cornerRadius(16)
-                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(palette.electricCyan.opacity(0.45), lineWidth: 1.5))
+                    .cornerRadius(15)
+                    .overlay(RoundedRectangle(cornerRadius: 15).stroke(palette.accentSlate.opacity(0.6), lineWidth: 1))
                 }
             }
         }
-        .padding(16)
+        .padding(15)
         .background(palette.cardSurface)
-        .cornerRadius(22)
-        .overlay(RoundedRectangle(cornerRadius: 22).stroke(palette.cardBorder, lineWidth: 1))
+        .cornerRadius(20)
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(palette.cardBorder, lineWidth: 1))
     }
 
     private var riderAndAudioStudioCard: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 11) {
             Button {
                 nameInput = viewModel.riderName
                 bikeInput = viewModel.bikeLabel
@@ -446,24 +440,24 @@ struct HomeLobbyView: View {
                         Image(systemName: "pencil").font(.caption2)
                         Text(s.editBtn).font(.caption.bold())
                     }
-                    .foregroundColor(palette.brandOrange)
+                    .foregroundColor(palette.textPrimary)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .background(palette.orangeSoftBg)
-                    .cornerRadius(10)
+                    .background(palette.silverSoftBg)
+                    .cornerRadius(9)
+                    .overlay(RoundedRectangle(cornerRadius: 9).stroke(palette.cardBorder, lineWidth: 1))
                 }
                 .padding(12)
                 .background(palette.cardElevated)
-                .cornerRadius(16)
+                .cornerRadius(15)
             }
 
-            // Headset status
             HStack(spacing: 10) {
                 Image(systemName: "headphones")
                     .font(.title3)
-                    .foregroundColor(viewModel.audioGear.isHeadsetConnected ? palette.liveEmerald : palette.amberAlert)
+                    .foregroundColor(viewModel.audioGear.isHeadsetConnected ? palette.liveTactical : palette.amberTactical)
                     .frame(width: 38, height: 38)
-                    .background(viewModel.audioGear.isHeadsetConnected ? palette.emeraldSoftBg : palette.orangeSoftBg)
+                    .background(viewModel.audioGear.isHeadsetConnected ? palette.tacticalGreenBg : palette.bronzeSoftBg)
                     .clipShape(Circle())
 
                 VStack(alignment: .leading, spacing: 2) {
@@ -471,39 +465,41 @@ struct HomeLobbyView: View {
                     Text(gearTitle)
                         .font(.caption.bold())
                         .foregroundColor(palette.textPrimary)
-                        .lineLimit(1)
+                        .lineLimit(2)
                     Text(viewModel.audioGear.isHeadsetConnected ? s.btConnectedHint : s.btDisconnectedHint)
                         .font(.caption2)
-                        .foregroundColor(viewModel.audioGear.isHeadsetConnected ? palette.liveEmerald : palette.amberAlert)
+                        .foregroundColor(viewModel.audioGear.isHeadsetConnected ? palette.liveTactical : palette.textSecondary)
                 }
                 Spacer()
             }
             .padding(12)
-            .background(viewModel.audioGear.isHeadsetConnected ? palette.emeraldSoftBg : palette.orangeSoftBg)
-            .cornerRadius(16)
+            .background(viewModel.audioGear.isHeadsetConnected ? palette.tacticalGreenBg : palette.cardElevated)
+            .cornerRadius(15)
+            .overlay(
+                RoundedRectangle(cornerRadius: 15)
+                    .stroke(viewModel.audioGear.isHeadsetConnected ? palette.liveTactical.opacity(0.5) : palette.cardBorder, lineWidth: 1)
+            )
 
-            // Built-in Auto Noise Reduction Badge
             HStack(spacing: 8) {
                 Image(systemName: "sparkles")
-                    .foregroundColor(palette.vividViolet)
+                    .foregroundColor(palette.accentSilver)
                     .font(.caption.bold())
                 Text(s.autoNoiseBadge)
                     .font(.caption.bold())
-                    .foregroundColor(palette.vividViolet)
+                    .foregroundColor(palette.textSecondary)
                 Spacer()
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
-            .background(palette.violetSoftBg)
-            .cornerRadius(13)
+            .background(palette.slateSoftBg)
+            .cornerRadius(12)
 
-            // Mic Test Button
             Button {
                 viewModel.toggleLobbyMicTest()
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: viewModel.isMicTesting ? "stop.fill" : "mic.fill")
-                        .foregroundColor(viewModel.isMicTesting ? palette.brandCrimson : palette.electricCyan)
+                        .foregroundColor(viewModel.isMicTesting ? palette.dangerTactical : palette.accentSilver)
                     Text(viewModel.isMicTesting ? s.testMicStop : s.testMicStart)
                         .font(.caption.bold())
                         .foregroundColor(palette.textPrimary)
@@ -511,22 +507,22 @@ struct HomeLobbyView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
                 .background(palette.cardElevated)
-                .cornerRadius(14)
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(viewModel.isMicTesting ? palette.electricCyan : palette.cardBorder, lineWidth: 1))
+                .cornerRadius(13)
+                .overlay(RoundedRectangle(cornerRadius: 13).stroke(viewModel.isMicTesting ? palette.accentSilver : palette.cardBorder, lineWidth: 1))
             }
 
             if viewModel.isMicTesting {
                 SpectrumBarsView(level: viewModel.localMicLevel, active: viewModel.isTransmittingVoice, palette: palette)
-                Text(viewModel.isTransmittingVoice ? "🟢 \(s.testMicDetected)" : "🔇 \(s.testMicFiltering)")
+                Text(viewModel.isTransmittingVoice ? "● \(s.testMicDetected)" : "○ \(s.testMicFiltering)")
                     .font(.caption2.bold())
-                    .foregroundColor(viewModel.isTransmittingVoice ? palette.liveEmerald : palette.textSecondary)
+                    .foregroundColor(viewModel.isTransmittingVoice ? palette.liveTactical : palette.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .padding(16)
+        .padding(15)
         .background(palette.cardSurface)
-        .cornerRadius(22)
-        .overlay(RoundedRectangle(cornerRadius: 22).stroke(palette.cardBorder, lineWidth: 1))
+        .cornerRadius(20)
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(palette.cardBorder, lineWidth: 1))
     }
 
     private var editProfileSheet: some View {
@@ -537,9 +533,7 @@ struct HomeLobbyView: View {
             }
             .navigationTitle(s.editProfileDialogTitle)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(s.cancelBtn) { showEditProfile = false }
-                }
+                ToolbarItem(placement: .cancellationAction) { Button(s.cancelBtn) { showEditProfile = false } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(s.saveBtn) {
                         viewModel.updateProfile(name: nameInput, bike: bikeInput)
@@ -555,8 +549,7 @@ struct HomeLobbyView: View {
             Form {
                 Section(footer: Text(s.createDialogDesc)) {
                     TextField(s.convoyNameLabel, text: $convoyNameInput)
-                    TextField(s.pinOptionalLabel, text: $convoyPinInput)
-                        .keyboardType(.numberPad)
+                    TextField(s.pinOptionalLabel, text: $convoyPinInput).keyboardType(.numberPad)
                 }
                 Section {
                     Button(s.startMeshNowBtn) {
@@ -568,9 +561,7 @@ struct HomeLobbyView: View {
             }
             .navigationTitle(s.createDialogTitle)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(s.cancelBtn) { showCreateConvoy = false }
-                }
+                ToolbarItem(placement: .cancellationAction) { Button(s.cancelBtn) { showCreateConvoy = false } }
             }
         }
     }
@@ -579,10 +570,8 @@ struct HomeLobbyView: View {
         NavigationView {
             Form {
                 Section(footer: Text(s.manualJoinDesc)) {
-                    TextField(s.convoyCodeFieldLabel, text: $manualCodeInput)
-                        .textInputAutocapitalization(.characters)
-                    TextField(s.pinOptionalLabel, text: $manualPinInput)
-                        .keyboardType(.numberPad)
+                    TextField(s.convoyCodeFieldLabel, text: $manualCodeInput).textInputAutocapitalization(.characters)
+                    TextField(s.pinOptionalLabel, text: $manualPinInput).keyboardType(.numberPad)
                 }
                 Section {
                     Button(s.joinMeshBtn) {
@@ -596,9 +585,7 @@ struct HomeLobbyView: View {
             }
             .navigationTitle(s.manualJoinTitle)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(s.cancelBtn) { showManualJoin = false }
-                }
+                ToolbarItem(placement: .cancellationAction) { Button(s.cancelBtn) { showManualJoin = false } }
             }
         }
     }
@@ -607,8 +594,7 @@ struct HomeLobbyView: View {
         NavigationView {
             Form {
                 Section {
-                    TextField(s.pin4DigitsLabel, text: $promptPinInput)
-                        .keyboardType(.numberPad)
+                    TextField(s.pin4DigitsLabel, text: $promptPinInput).keyboardType(.numberPad)
                     if promptPinError {
                         Text(s.wrongPinError).foregroundColor(.red).font(.caption)
                     }
@@ -627,9 +613,7 @@ struct HomeLobbyView: View {
             }
             .navigationTitle("\(s.enterPinTitlePrefix) '\(target.convoyName)'")
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(s.cancelBtn) { pinTarget = nil }
-                }
+                ToolbarItem(placement: .cancellationAction) { Button(s.cancelBtn) { pinTarget = nil } }
             }
         }
     }
@@ -642,14 +626,12 @@ struct SpectrumBarsView: View {
     private let count = 16
 
     var body: some View {
-        let colors = [palette.liveEmerald, palette.electricCyan, palette.electricBlue, palette.vividViolet, palette.brandCrimson]
         HStack(spacing: 4) {
             ForEach(0..<count, id: \.self) { i in
                 let wave = Float(0.45 + 0.55 * sin(Double.pi * Double(i + 1) / Double(count + 1)))
                 let frac = active ? min(1.0, max(0.18, level * wave * 1.4)) : min(0.28, max(0.12, level * wave * 0.6))
-                let colorIdx = min(colors.count - 1, Int((Float(i) / Float(count)) * Float(colors.count)))
                 RoundedRectangle(cornerRadius: 4)
-                    .fill(active ? colors[colorIdx] : palette.textSecondary.opacity(0.35))
+                    .fill(active ? palette.accentSilver : palette.textSecondary.opacity(0.35))
                     .frame(maxWidth: .infinity)
                     .frame(height: CGFloat(20 * frac))
             }
