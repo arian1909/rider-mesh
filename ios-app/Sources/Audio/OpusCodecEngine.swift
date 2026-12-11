@@ -1,0 +1,193 @@
+import Copus
+import Foundation
+
+/// RFC 6716 Opus 16 kHz Mono 20 ms VoIP Encoder/Decoder + Multi-Rider Low-Latency Mixer.
+/// Wire-compatible with Android's Concentus OpusCodecEngine.
+final class OpusCodecEngine {
+    static let sampleRate: Int32 = 16000
+    static let channels: Int32 = 1
+    static let frameSamples = 320 // 20 ms @ 16 kHz
+    private static let maxEncodedBytes = 256
+    private static let maxJitterFrames = 6 // 120 ms hard cap
+    private static let opusApplicationVoip: Int32 = 2048
+
+    private struct QueuedFrame {
+        let seqNum: Int
+        let opusBytes: Data
+    }
+
+    private final class PeerDecoderStream {
+        let decoder: OpaquePointer?
+        var queue: [QueuedFrame] = []
+        var decodeScratch = [Int16](repeating: 0, count: OpusCodecEngine.frameSamples)
+        var lastPlayedSeq = -1
+        var consecutivePlcFrames = 0
+        var lastPacketReceivedMs: Int64 = 0
+
+        init() {
+            var err: Int32 = 0
+            decoder = opus_decoder_create(OpusCodecEngine.sampleRate, OpusCodecEngine.channels, &err)
+        }
+
+        deinit {
+            if let dec = decoder {
+                opus_decoder_destroy(dec)
+            }
+        }
+    }
+
+    private let encoderLock = NSLock()
+    private let encoder: OpaquePointer?
+    private var encodeScratch = [UInt8](repeating: 0, count: maxEncodedBytes)
+
+    private let streamsLock = NSLock()
+    private var peerStreams: [String: PeerDecoderStream] = [:]
+
+    init() {
+        var err: Int32 = 0
+        encoder = opus_encoder_create(Self.sampleRate, Self.channels, Self.opusApplicationVoip, &err)
+    }
+
+    deinit {
+        if let enc = encoder {
+            opus_encoder_destroy(enc)
+        }
+    }
+
+    func encodeFrame(_ pcm320: [Int16]) -> Data {
+        precondition(pcm320.count == Self.frameSamples, "Opus frame must be \(Self.frameSamples) samples")
+        encoderLock.lock()
+        defer { encoderLock.unlock() }
+        guard let enc = encoder else { return Data() }
+
+        let encodedBytes = pcm320.withUnsafeBufferPointer { inPtr in
+            encodeScratch.withUnsafeMutableBufferPointer { outPtr in
+                opus_encode(
+                    enc,
+                    inPtr.baseAddress!,
+                    Int32(Self.frameSamples),
+                    outPtr.baseAddress!,
+                    Int32(Self.maxEncodedBytes)
+                )
+            }
+        }
+        guard encodedBytes > 0 else { return Data() }
+        return Data(encodeScratch.prefix(Int(encodedBytes)))
+    }
+
+    func pushIncomingFrame(peerNodeId: String, seqNum: Int, opusPayload: Data, nowMs: Int64 = Self.currentTimeMs()) {
+        guard !opusPayload.isEmpty else { return }
+        streamsLock.lock()
+        defer { streamsLock.unlock() }
+
+        let stream: PeerDecoderStream
+        if let existing = peerStreams[peerNodeId] {
+            stream = existing
+        } else {
+            let created = PeerDecoderStream()
+            peerStreams[peerNodeId] = created
+            stream = created
+        }
+
+        stream.lastPacketReceivedMs = nowMs
+        if stream.queue.contains(where: { $0.seqNum == seqNum }) { return }
+        stream.queue.append(QueuedFrame(seqNum: seqNum, opusBytes: opusPayload))
+        if stream.queue.count > 1 {
+            stream.queue.sort { $0.seqNum < $1.seqNum }
+        }
+        while stream.queue.count > Self.maxJitterFrames {
+            stream.queue.removeFirst()
+        }
+    }
+
+    func mixNextPlayoutFrame(into outMixedPcm320: inout [Int16], nowMs: Int64 = Self.currentTimeMs()) -> Bool {
+        if outMixedPcm320.count != Self.frameSamples {
+            outMixedPcm320 = [Int16](repeating: 0, count: Self.frameSamples)
+        }
+
+        var mixFloat = [Float](repeating: 0, count: Self.frameSamples)
+        var activeSpeakers = 0
+
+        streamsLock.lock()
+        var staleKeys: [String] = []
+
+        for (peerId, stream) in peerStreams {
+            if nowMs - stream.lastPacketReceivedMs > 15_000 && stream.queue.isEmpty {
+                staleKeys.append(peerId)
+                continue
+            }
+
+            guard let dec = stream.decoder else { continue }
+            var contributed = false
+
+            if !stream.queue.isEmpty {
+                let nextFrame = stream.queue.removeFirst()
+                let decodedCount = nextFrame.opusBytes.withUnsafeBytes { rawPtr -> Int32 in
+                    let u8 = rawPtr.bindMemory(to: UInt8.self)
+                    return stream.decodeScratch.withUnsafeMutableBufferPointer { outPtr in
+                        opus_decode(
+                            dec,
+                            u8.baseAddress!,
+                            Int32(u8.count),
+                            outPtr.baseAddress!,
+                            Int32(Self.frameSamples),
+                            0
+                        )
+                    }
+                }
+                if decodedCount > 0 {
+                    stream.lastPlayedSeq = nextFrame.seqNum
+                    stream.consecutivePlcFrames = 0
+                    contributed = true
+                }
+            } else if stream.lastPlayedSeq >= 0 &&
+                stream.consecutivePlcFrames < 2 &&
+                nowMs - stream.lastPacketReceivedMs < 80
+            {
+                let decodedCount = stream.decodeScratch.withUnsafeMutableBufferPointer { outPtr in
+                    opus_decode(dec, nil, 0, outPtr.baseAddress!, Int32(Self.frameSamples), 0)
+                }
+                if decodedCount > 0 {
+                    stream.consecutivePlcFrames += 1
+                    contributed = true
+                }
+            } else {
+                stream.lastPlayedSeq = -1
+            }
+
+            if contributed {
+                for i in 0..<Self.frameSamples {
+                    mixFloat[i] += Float(stream.decodeScratch[i]) / 32768.0
+                }
+                activeSpeakers += 1
+            }
+        }
+
+        for key in staleKeys {
+            peerStreams.removeValue(forKey: key)
+        }
+        streamsLock.unlock()
+
+        if activeSpeakers == 0 {
+            for i in 0..<Self.frameSamples { outMixedPcm320[i] = 0 }
+            return false
+        }
+
+        for i in 0..<Self.frameSamples {
+            let sample = activeSpeakers > 1 ? tanhf(mixFloat[i] * 0.95) : min(1.0, max(-1.0, mixFloat[i]))
+            let scaled = Int(sample * 32767.0)
+            outMixedPcm320[i] = Int16(min(32767, max(-32768, scaled)))
+        }
+        return true
+    }
+
+    func clear() {
+        streamsLock.lock()
+        peerStreams.removeAll()
+        streamsLock.unlock()
+    }
+
+    static func currentTimeMs() -> Int64 {
+        Int64(Date().timeIntervalSince1970 * 1000.0)
+    }
+}

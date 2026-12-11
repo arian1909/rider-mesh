@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer Mesh Radio Waves -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M27,39 A30,30 0 0,1 81,39"
+        android:strokeWidth="3.5"
+        android:strokeColor="#00E676"
+        android:strokeLineCap="round" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M34,44 A22,22 0 0,1 74,44"
+        android:strokeWidth="3"
+        android:strokeColor="#69F0AE"
+        android:strokeLineCap="round" />
+    <!-- Stylized Rider Helmet Silhouette -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M34,58 C34,44 43,36 55,36 C68,36 76,45 76,58 L76,68 C76,72 73,75 69,75 L46,75 C39,75 34,70 34,63 Z" />
+    <!-- Helmet Visor Cutout -->
+    <path
+        android:fillColor="#0B1320"
+        android:pathData="M52,48 L74,50 L74,61 L55,61 C50,61 48,57 49,52 Z" />
+    <!-- Active Mesh Intercom Boom Node -->
+    <path
+        android:fillColor="#00E676"
+        android:pathData="M45,67m-5,0a5,5 0,1 1,10 0a5,5 0,1 1,-10 0" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M50,67 L64,67"
+        android:strokeWidth="3"
+        android:strokeColor="#00E676"
+        android:strokeLineCap="round" />
+</vector>

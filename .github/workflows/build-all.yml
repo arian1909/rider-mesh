@@ -1,0 +1,114 @@
+name: Build RiderMesh (Android APK & iOS Unsigned IPA)
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  android-apk:
+    name: Test & Build Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run Android Unit Tests & Build Release APK
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest assembleRelease --no-daemon
+
+      - name: Upload Android Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: RiderMesh-Android-APK
+          path: app/build/outputs/apk/release/app-release.apk
+
+  ios-unsigned-ipa:
+    name: Test & Build iOS Unsigned IPA
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Select Latest Stable Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+
+      - name: Generate Xcode Project & Resolve Swift Packages
+        working-directory: ios-app
+        run: |
+          xcodegen generate
+          xcodebuild -resolvePackageDependencies -project RiderMesh.xcodeproj -scheme RiderMesh
+
+      - name: Run iOS Unit Tests on Available Simulator
+        working-directory: ios-app
+        run: |
+          SIM_UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          data = json.load(sys.stdin)
+          for runtime, devs in sorted(data.get('devices', {}).items(), reverse=True):
+              if 'iOS' in runtime:
+                  for d in devs:
+                      if d.get('isAvailable') and 'iPhone' in d.get('name', ''):
+                          print(d['udid'])
+                          sys.exit(0)
+          ")
+          echo "Using Simulator UDID: $SIM_UDID"
+          xcodebuild test \
+            -project RiderMesh.xcodeproj \
+            -scheme RiderMesh \
+            -destination "platform=iOS Simulator,id=$SIM_UDID" \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Build Unsigned ARM64 Device App
+        working-directory: ios-app
+        run: |
+          xcodebuild build \
+            -project RiderMesh.xcodeproj \
+            -scheme RiderMesh \
+            -sdk iphoneos \
+            -configuration Release \
+            -derivedDataPath build_dd \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_IDENTITY="" \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES
+
+      - name: Package RiderMesh-iOS-Unsigned.ipa
+        working-directory: ios-app
+        run: |
+          rm -rf Payload RiderMesh-iOS-Unsigned.ipa
+          mkdir -p Payload
+          APP_PATH=$(find build_dd/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          if [ -z "$APP_PATH" ]; then
+            echo "Error: Built .app bundle not found!"
+            exit 1
+          fi
+          cp -r "$APP_PATH" Payload/
+          zip -r -y RiderMesh-iOS-Unsigned.ipa Payload
+          rm -rf Payload
+
+      - name: Upload iOS Unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: RiderMesh-iOS-Unsigned-IPA
+          path: ios-app/RiderMesh-iOS-Unsigned.ipa

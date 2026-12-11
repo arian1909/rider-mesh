@@ -1,0 +1,44 @@
+# Gradle & Android Studio
+*.iml
+.gradle/
+.kotlin/
+/local.properties
+**/local.properties
+/.idea/
+/build/
+**/build/
+/captures/
+.externalNativeBuild/
+.cxx/
+
+# Compiled Binaries & App Archives
+*.apk
+*.aab
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Xcode / iOS / Swift
+DerivedData/
+ios-app/*.xcodeproj/
+ios-app/*.xcworkspace/
+ios-app/.build/
+ios-app/build_dd/
+ios-app/Payload/
+
+# Signing Keys, Credentials & Secrets (NEVER commit!)
+*.keystore
+*.jks
+*.p12
+*.mobileprovision
+*.cer
+*.pem
+*.key
+.env
+.env.*
+*credentials*.json
+*secret*.json
+
+# OS Junk
+.DS_Store
+Thumbs.db

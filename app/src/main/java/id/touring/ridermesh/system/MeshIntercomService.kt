@@ -1,0 +1,702 @@
+package id.touring.ridermesh.system
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.net.wifi.WifiManager
+import android.os.BatteryManager
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.support.v4.media.session.MediaSessionCompat
+import android.support.v4.media.session.PlaybackStateCompat
+import android.view.KeyEvent
+import androidx.core.app.NotificationCompat
+import id.touring.ridermesh.MainActivity
+import id.touring.ridermesh.audio.ActiveAudioGear
+import id.touring.ridermesh.audio.FullDuplexAudioController
+import id.touring.ridermesh.mesh.BleL2capBridge
+import id.touring.ridermesh.mesh.MeshRouter
+import id.touring.ridermesh.mesh.NearbyMeshTransport
+import id.touring.ridermesh.model.ConvoyConfig
+import id.touring.ridermesh.model.DiscoveredConvoy
+import id.touring.ridermesh.model.IncomingQuickAlert
+import id.touring.ridermesh.model.PeerConnectionState
+import id.touring.ridermesh.model.QuickAlertType
+import id.touring.ridermesh.model.RiderPeer
+import id.touring.ridermesh.ui.i18n.AppLanguage
+import id.touring.ridermesh.ui.i18n.StringsCatalog
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+data class RideSessionUiState(
+    val isRideActive: Boolean = false,
+    val activeConvoy: ConvoyConfig? = null,
+    val localNodeId: String = "",
+    val riderName: String = "Rider",
+    val bikeLabel: String = "",
+    val peers: List<RiderPeer> = emptyList(),
+    val discoveredConvoys: List<DiscoveredConvoy> = emptyList(),
+    val isMicMuted: Boolean = false,
+    val localMicLevel: Float = 0f,
+    val isTransmittingVoice: Boolean = false,
+    val voiceAlertsEnabled: Boolean = true,
+    val twsButtonMuteEnabled: Boolean = true,
+    val activeAudioGear: ActiveAudioGear = ActiveAudioGear("Phone", "", false, false, false),
+    val hardwareMeshCapability: String = "Offline Mesh P2P",
+    val transportStatus: String = "Ready",
+    val latestQuickAlert: IncomingQuickAlert? = null,
+    val recentEvents: List<String> = emptyList()
+)
+
+class MeshIntercomService : Service() {
+
+    companion object {
+        private const val CHANNEL_ID = "ridermesh_touring_channel"
+        private const val NOTIFICATION_ID = 7701
+
+        const val ACTION_START_RIDE = "id.touring.ridermesh.ACTION_START_RIDE"
+        const val ACTION_STOP_RIDE = "id.touring.ridermesh.ACTION_STOP_RIDE"
+        const val ACTION_TOGGLE_MUTE = "id.touring.ridermesh.ACTION_TOGGLE_MUTE"
+
+        const val EXTRA_CONVOY_ID = "extra_convoy_id"
+        const val EXTRA_CONVOY_NAME = "extra_convoy_name"
+        const val EXTRA_CONVOY_PIN = "extra_convoy_pin"
+
+        private val _uiState = MutableStateFlow(RideSessionUiState())
+        val uiState: StateFlow<RideSessionUiState> = _uiState.asStateFlow()
+
+        @Volatile
+        private var instance: MeshIntercomService? = null
+
+        fun startRide(context: Context, config: ConvoyConfig) {
+            val intent = Intent(context, MeshIntercomService::class.java).apply {
+                action = ACTION_START_RIDE
+                putExtra(EXTRA_CONVOY_ID, config.convoyId)
+                putExtra(EXTRA_CONVOY_NAME, config.convoyName)
+                putExtra(EXTRA_CONVOY_PIN, config.pinCode)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        }
+
+        fun stopRide(context: Context) {
+            val inst = instance
+            if (inst != null) {
+                inst.terminateRideAndStop()
+            } else {
+                _uiState.update { it.copy(isRideActive = false, activeConvoy = null, peers = emptyList()) }
+                context.stopService(Intent(context, MeshIntercomService::class.java))
+            }
+        }
+
+        fun toggleMute(context: Context) {
+            instance?.handleToggleMute() ?: run {
+                val intent = Intent(context, MeshIntercomService::class.java).apply {
+                    action = ACTION_TOGGLE_MUTE
+                }
+                context.startService(intent)
+            }
+        }
+
+        fun sendQuickAlert(alertType: QuickAlertType) {
+            instance?.handleOutgoingQuickAlert(alertType)
+        }
+
+        fun updateRiderIdentity(name: String, bike: String) {
+            _uiState.update { it.copy(riderName = name, bikeLabel = bike) }
+        }
+
+        fun updateLanguage(language: AppLanguage) {
+            instance?.applyLanguage(language)
+        }
+
+        fun updateVoiceAlertsEnabled(enabled: Boolean) {
+            _uiState.update { it.copy(voiceAlertsEnabled = enabled) }
+            instance?.applyVoiceAlertsEnabled(enabled)
+        }
+
+        fun updateTwsButtonMuteEnabled(enabled: Boolean) {
+            _uiState.update { it.copy(twsButtonMuteEnabled = enabled) }
+        }
+
+        fun dismissQuickAlertBanner() {
+            _uiState.update { it.copy(latestQuickAlert = null) }
+        }
+    }
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private lateinit var prefs: RiderPreferences
+    private lateinit var audioController: FullDuplexAudioController
+    private lateinit var meshRouter: MeshRouter
+    private lateinit var meshTransport: NearbyMeshTransport
+    private lateinit var bleBridge: BleL2capBridge
+
+    private var heartbeatJob: Job? = null
+    private var uiSyncJob: Job? = null
+    private var wifiLock: WifiManager.WifiLock? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var mediaSession: MediaSessionCompat? = null
+    private var audioFocusRequest: AudioFocusRequest? = null
+
+    private fun currentStrings() = StringsCatalog.forLanguage(prefs.language)
+
+    private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+            AudioManager.AUDIOFOCUS_LOSS -> audioController.setPausedForCellularCall(true)
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                audioController.setPausedForCellularCall(false)
+                audioController.deviceRouter.refreshRouting()
+            }
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+        prefs = RiderPreferences(this)
+        createNotificationChannel()
+
+        audioController = FullDuplexAudioController(
+            context = this,
+            initialLanguage = prefs.language,
+            onEncodedVoiceFrame = { seq, opusBytes ->
+                meshRouter.originateAudioFrame(seq, opusBytes)
+            }
+        ).apply {
+            voiceAlertsEnabled = prefs.voiceAlertsEnabled
+        }
+
+        meshRouter = MeshRouter(
+            rawLocalNodeId = prefs.nodeId,
+            sendToDirectEndpoints = { targets, bytes ->
+                val bleTargets = targets.filter { it.startsWith(BleL2capBridge.ENDPOINT_PREFIX) }.toSet()
+                val nearbyTargets = targets.filterNot { it.startsWith(BleL2capBridge.ENDPOINT_PREFIX) }.toSet()
+                if (nearbyTargets.isNotEmpty()) {
+                    meshTransport.sendBytesToEndpoints(nearbyTargets, bytes)
+                }
+                if (bleTargets.isNotEmpty()) {
+                    bleBridge.sendBytesToEndpoints(bleTargets, bytes)
+                }
+            },
+            onRemoteAudioFrame = { originNodeId, seq, opus ->
+                audioController.onIncomingPeerAudio(originNodeId, seq, opus)
+            },
+            onQuickAlertReceived = { _, senderName, alertType ->
+                val s = currentStrings()
+                val incoming = IncomingQuickAlert(senderName = senderName, alertType = alertType)
+                _uiState.update { it.copy(latestQuickAlert = incoming) }
+                val spoken = alertType.spokenAnnouncement(s)
+                appendEventLog("${alertType.emoji} $senderName $spoken")
+                vibrateNotice()
+                audioController.announceRiderCue(s.ttsQuickAlertFrom(senderName, spoken), risingTone = true)
+            },
+            onPeerJoined = { peer ->
+                val s = currentStrings()
+                appendEventLog("🟢 ${s.ttsJoined(peer.displayName)}")
+                audioController.announceRiderCue(s.ttsJoined(peer.displayName), risingTone = true)
+            },
+            onPeerOutOfRange = { peer ->
+                val s = currentStrings()
+                appendEventLog("⏳ ${s.ttsOutOfRange(peer.displayName)}")
+                audioController.announceRiderCue(s.ttsOutOfRange(peer.displayName), risingTone = false)
+            },
+            onPeerRejoined = { peer ->
+                val s = currentStrings()
+                appendEventLog("🟢 ${s.ttsRejoined(peer.displayName)}")
+                audioController.announceRiderCue(s.ttsRejoined(peer.displayName), risingTone = true)
+            }
+        )
+
+        meshTransport = NearbyMeshTransport(
+            context = this,
+            localNodeId = prefs.nodeId,
+            onPeerConnected = { epId, peerNodeId, peerName ->
+                meshRouter.onDirectEndpointConnected(epId, peerNodeId, peerName)
+                sendImmediateHeartbeat()
+            },
+            onPeerDisconnected = { epId ->
+                meshRouter.onDirectEndpointDisconnected(epId)
+            },
+            onPacketBytesReceived = { epId, bytes ->
+                meshRouter.onPacketReceived(epId, bytes)
+            }
+        )
+
+        bleBridge = BleL2capBridge(
+            context = this,
+            localNodeId = prefs.nodeId,
+            onBridgePeerConnected = { epId, peerNodeId, peerName ->
+                meshRouter.onDirectEndpointConnected(epId, peerNodeId, peerName)
+                sendImmediateHeartbeat()
+            },
+            onBridgePeerDisconnected = { epId ->
+                meshRouter.onDirectEndpointDisconnected(epId)
+            },
+            onBridgePacketReceived = { epId, bytes ->
+                meshRouter.onPacketReceived(epId, bytes)
+            }
+        )
+
+        _uiState.update {
+            it.copy(
+                localNodeId = prefs.nodeId,
+                riderName = prefs.riderName,
+                bikeLabel = prefs.bikeLabel,
+                voiceAlertsEnabled = prefs.voiceAlertsEnabled,
+                twsButtonMuteEnabled = prefs.twsButtonMuteEnabled,
+                hardwareMeshCapability = meshTransport.hardwareMeshCapabilityLabel
+            )
+        }
+
+        startCollectors()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_START_RIDE -> {
+                val id = intent.getStringExtra(EXTRA_CONVOY_ID)?.ifBlank { "TR01" } ?: "TR01"
+                val name = intent.getStringExtra(EXTRA_CONVOY_NAME)?.ifBlank { "Touring" } ?: "Touring"
+                val pin = intent.getStringExtra(EXTRA_CONVOY_PIN) ?: ""
+                val config = ConvoyConfig(convoyId = id, convoyName = name, pinCode = pin)
+                prefs.saveLastConvoy(config)
+                beginActiveRideSession(config)
+            }
+            ACTION_TOGGLE_MUTE -> handleToggleMute()
+            ACTION_STOP_RIDE -> terminateRideAndStop()
+        }
+        return START_STICKY
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun beginActiveRideSession(config: ConvoyConfig) {
+        promoteToForeground(config.convoyName, connectedCount = 0, muted = false)
+        acquirePowerAndWifiLocks()
+        requestCommunicationAudioFocus()
+        setupMediaButtonSession()
+
+        meshRouter.clearAll()
+        audioController.isMicMuted = false
+        audioController.startFullDuplexSession()
+        meshTransport.startConvoyMesh(config, prefs.riderName)
+        bleBridge.startConvoyBridge(config, prefs.riderName)
+
+        val startMsg = if (prefs.language == AppLanguage.INDONESIAN) {
+            "🏍️ Mesh '${config.convoyName}' aktif (100% Offline)"
+        } else {
+            "🏍️ Mesh '${config.convoyName}' live (100% Offline)"
+        }
+
+        _uiState.update {
+            it.copy(
+                isRideActive = true,
+                activeConvoy = config,
+                isMicMuted = false,
+                peers = emptyList(),
+                recentEvents = listOf(startMsg)
+            )
+        }
+
+        startHeartbeatAndSweepLoop()
+    }
+
+    private fun startHeartbeatAndSweepLoop() {
+        heartbeatJob?.cancel()
+        heartbeatJob = serviceScope.launch(Dispatchers.Default) {
+            var tick = 0
+            while (isActive) {
+                delay(500L)
+                tick++
+                val peersSnapshot = meshRouter.sweepAndSnapshotPeers()
+                _uiState.update { it.copy(peers = peersSnapshot) }
+
+                if (tick % 3 == 0) {
+                    sendImmediateHeartbeat()
+                    val activePeers = peersSnapshot.count {
+                        it.connectionState != PeerConnectionState.OUT_OF_RANGE_WAITING
+                    }
+                    val convoyName = _uiState.value.activeConvoy?.convoyName ?: "Touring"
+                    updateNotification(convoyName, activePeers, audioController.isMicMuted)
+                }
+            }
+        }
+    }
+
+    private fun sendImmediateHeartbeat() {
+        val gearBadge = audioController.deviceRouter.activeGear.value.shortBadge
+        meshRouter.originateHeartbeat(
+            displayName = prefs.riderName,
+            bikeLabel = prefs.bikeLabel,
+            batteryPercent = readBatteryPercent(),
+            isMuted = audioController.isMicMuted,
+            audioGear = gearBadge
+        )
+    }
+
+    private fun startCollectors() {
+        uiSyncJob?.cancel()
+        uiSyncJob = serviceScope.launch {
+            launch {
+                audioController.localMicLevel.collect { level ->
+                    _uiState.update { it.copy(localMicLevel = level) }
+                }
+            }
+            launch {
+                audioController.isTransmittingVoice.collect { tx ->
+                    _uiState.update { it.copy(isTransmittingVoice = tx) }
+                }
+            }
+            launch {
+                audioController.deviceRouter.activeGear.collect { gear ->
+                    _uiState.update { it.copy(activeAudioGear = gear) }
+                }
+            }
+            launch {
+                meshTransport.transportStatusText.collect { status ->
+                    _uiState.update { it.copy(transportStatus = status) }
+                }
+            }
+            launch {
+                meshTransport.discoveredConvoys.collect { list ->
+                    _uiState.update { it.copy(discoveredConvoys = list) }
+                }
+            }
+        }
+    }
+
+    private fun handleToggleMute() {
+        val nextMuted = !audioController.isMicMuted
+        audioController.isMicMuted = nextMuted
+        audioController.playMuteToggleTone(nextMuted)
+        _uiState.update { it.copy(isMicMuted = nextMuted) }
+        sendImmediateHeartbeat()
+        vibrateNotice()
+
+        val activePeers = _uiState.value.peers.count {
+            it.connectionState != PeerConnectionState.OUT_OF_RANGE_WAITING
+        }
+        updateNotification(
+            convoyName = _uiState.value.activeConvoy?.convoyName ?: "Touring",
+            connectedCount = activePeers,
+            muted = nextMuted
+        )
+    }
+
+    private fun handleOutgoingQuickAlert(alertType: QuickAlertType) {
+        val s = currentStrings()
+        meshRouter.originateQuickAlert(alertType)
+        audioController.playRisingEarcon()
+        vibrateNotice()
+        appendEventLog("📤 ${alertType.emoji} ${alertType.buttonLabel(s)}")
+    }
+
+    private fun applyLanguage(language: AppLanguage) {
+        audioController.setLanguage(language)
+        if (_uiState.value.isRideActive) {
+            val activePeers = _uiState.value.peers.count {
+                it.connectionState != PeerConnectionState.OUT_OF_RANGE_WAITING
+            }
+            updateNotification(
+                convoyName = _uiState.value.activeConvoy?.convoyName ?: "Touring",
+                connectedCount = activePeers,
+                muted = audioController.isMicMuted
+            )
+        }
+    }
+
+    private fun applyVoiceAlertsEnabled(enabled: Boolean) {
+        prefs.voiceAlertsEnabled = enabled
+        audioController.voiceAlertsEnabled = enabled
+    }
+
+    private fun appendEventLog(message: String) {
+        _uiState.update { state ->
+            val updated = (listOf(message) + state.recentEvents).take(8)
+            state.copy(recentEvents = updated)
+        }
+    }
+
+    private fun setupMediaButtonSession() {
+        if (mediaSession != null) return
+        try {
+            mediaSession = MediaSessionCompat(this, "RiderMeshHelmetButton").apply {
+                setCallback(object : MediaSessionCompat.Callback() {
+                    override fun onMediaButtonEvent(mediaButtonEvent: Intent?): Boolean {
+                        if (!_uiState.value.twsButtonMuteEnabled) return false
+                        val keyEvent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            mediaButtonEvent?.getParcelableExtra(Intent.EXTRA_KEY_EVENT, KeyEvent::class.java)
+                        } else {
+                            @Suppress("DEPRECATION")
+                            mediaButtonEvent?.getParcelableExtra(Intent.EXTRA_KEY_EVENT)
+                        }
+                        if (keyEvent?.action == KeyEvent.ACTION_DOWN) {
+                            when (keyEvent.keyCode) {
+                                KeyEvent.KEYCODE_HEADSETHOOK,
+                                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+                                KeyEvent.KEYCODE_MEDIA_PLAY,
+                                KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                                    handleToggleMute()
+                                    return true
+                                }
+                            }
+                        }
+                        return super.onMediaButtonEvent(mediaButtonEvent)
+                    }
+                })
+                setPlaybackState(
+                    PlaybackStateCompat.Builder()
+                        .setActions(PlaybackStateCompat.ACTION_PLAY_PAUSE or PlaybackStateCompat.ACTION_PLAY or PlaybackStateCompat.ACTION_PAUSE)
+                        .setState(PlaybackStateCompat.STATE_PLAYING, 0L, 1f)
+                        .build()
+                )
+                isActive = true
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun requestCommunicationAudioFocus() {
+        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        try {
+            val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                .setAcceptsDelayedFocusGain(true)
+                .setOnAudioFocusChangeListener(audioFocusListener)
+                .build()
+            audioFocusRequest = req
+            am.requestAudioFocus(req)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun abandonCommunicationAudioFocus() {
+        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        audioFocusRequest?.let {
+            try {
+                am.abandonAudioFocusRequest(it)
+            } catch (_: Exception) {
+            }
+        }
+        audioFocusRequest = null
+    }
+
+    @Suppress("DEPRECATION")
+    private fun acquirePowerAndWifiLocks() {
+        try {
+            if (wakeLock == null) {
+                val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "RiderMesh::TouringMeshWakeLock").apply {
+                    setReferenceCounted(false)
+                    acquire(10 * 60 * 60 * 1000L)
+                }
+            }
+            if (wifiLock == null) {
+                val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+                val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                } else {
+                    WifiManager.WIFI_MODE_FULL_HIGH_PERF
+                }
+                wifiLock = wm.createWifiLock(mode, "RiderMesh::LowLatencyMeshLock").apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun releasePowerAndWifiLocks() {
+        try {
+            if (wakeLock?.isHeld == true) wakeLock?.release()
+        } catch (_: Exception) {
+        }
+        try {
+            if (wifiLock?.isHeld == true) wifiLock?.release()
+        } catch (_: Exception) {
+        }
+        wakeLock = null
+        wifiLock = null
+    }
+
+    private fun promoteToForeground(convoyName: String, connectedCount: Int, muted: Boolean) {
+        val notification = buildNotification(convoyName, connectedCount, muted)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun updateNotification(convoyName: String, connectedCount: Int, muted: Boolean) {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.notify(NOTIFICATION_ID, buildNotification(convoyName, connectedCount, muted))
+    }
+
+    private fun buildNotification(convoyName: String, connectedCount: Int, muted: Boolean): Notification {
+        val s = currentStrings()
+        val openAppIntent = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val muteIntent = PendingIntent.getService(
+            this,
+            1,
+            Intent(this, MeshIntercomService::class.java).apply { action = ACTION_TOGGLE_MUTE },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val stopIntent = PendingIntent.getService(
+            this,
+            2,
+            Intent(this, MeshIntercomService::class.java).apply { action = ACTION_STOP_RIDE },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val micStatus = if (muted) "🔇 ${s.notifMicMuted}" else "🎙️ ${s.notifMicActive}"
+        val peerStatus = if (connectedCount == 0) s.notifSearchingPeers else s.notifPeersConnected(connectedCount)
+
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_speakerphone)
+            .setContentTitle("RiderMesh • $convoyName")
+            .setContentText("$peerStatus • $micStatus")
+            .setContentIntent(openAppIntent)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .addAction(
+                0,
+                if (muted) s.notifUnmuteAction else s.notifMuteAction,
+                muteIntent
+            )
+            .addAction(
+                0,
+                s.notifStopAction,
+                stopIntent
+            )
+            .build()
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "RiderMesh Offline Touring Intercom",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Keeps offline mesh intercom active while screen is locked"
+                setShowBadge(false)
+            }
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.createNotificationChannel(channel)
+        }
+    }
+
+    private fun readBatteryPercent(): Int {
+        return try {
+            val bm = getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+            bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).coerceIn(1, 100)
+        } catch (_: Exception) {
+            100
+        }
+    }
+
+    private fun vibrateNotice() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val vm = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
+                vm.defaultVibrator.vibrate(VibrationEffect.createOneShot(90L, VibrationEffect.DEFAULT_AMPLITUDE))
+            } else {
+                @Suppress("DEPRECATION")
+                val v = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+                v.vibrate(VibrationEffect.createOneShot(90L, VibrationEffect.DEFAULT_AMPLITUDE))
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun terminateRideAndStop() {
+        heartbeatJob?.cancel()
+        heartbeatJob = null
+        bleBridge.stopConvoyBridge()
+        meshTransport.stopConvoyMesh()
+        meshRouter.clearAll()
+        audioController.stopFullDuplexSession()
+        abandonCommunicationAudioFocus()
+        releasePowerAndWifiLocks()
+        try {
+            mediaSession?.isActive = false
+            mediaSession?.release()
+        } catch (_: Exception) {
+        }
+        mediaSession = null
+
+        _uiState.update {
+            it.copy(
+                isRideActive = false,
+                activeConvoy = null,
+                peers = emptyList(),
+                isMicMuted = false,
+                latestQuickAlert = null
+            )
+        }
+
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        if (instance === this) instance = null
+        heartbeatJob?.cancel()
+        uiSyncJob?.cancel()
+        bleBridge.destroy()
+        meshTransport.destroy()
+        audioController.destroy()
+        abandonCommunicationAudioFocus()
+        releasePowerAndWifiLocks()
+        try {
+            mediaSession?.release()
+        } catch (_: Exception) {
+        }
+        serviceScope.cancel()
+        super.onDestroy()
+    }
+}

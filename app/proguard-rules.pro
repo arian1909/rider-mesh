@@ -1,0 +1,2 @@
+-keep class io.github.jaredmdobson.concentus.** { *; }
+-keep class com.google.android.gms.nearby.** { *; }

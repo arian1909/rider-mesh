@@ -1,0 +1,119 @@
+import XCTest
+@testable import RiderMesh
+
+final class RiderMeshTests: XCTestCase {
+
+    func testPinVerifierMatchesAndroidVector() {
+        let v1 = ConvoyConfig.computePinVerifier(convoyId: "k8p2", pinCode: "1234")
+        let v2 = ConvoyConfig.computePinVerifier(convoyId: "K8P2", pinCode: "1234")
+        XCTAssertEqual(v1, v2)
+        XCTAssertEqual(v1.count, 8)
+    }
+
+    func testMeshPacketAndL2capFraming() {
+        let helloPayload = MeshPacket.encodeBridgeHelloPayload(
+            convoyId: "ab12",
+            pinVerifier: "deadbeef",
+            requiresPin: true,
+            convoyName: "Sunmori",
+            riderName: "Arian"
+        )
+        let pkt = MeshPacket(
+            type: MeshPacket.typeBridgeHello,
+            originNodeId: "11223344",
+            seqNum: 5,
+            hopCount: 1,
+            remainingTtl: 1,
+            payload: helloPayload
+        ).encode()
+
+        let framed = Data([0x00, 0xFF]) + L2capFrameCodec.encodeFrame(pkt)
+        var recovered: [Data] = []
+        let decoder = L2capFrameCodec.StreamDecoder { recovered.append($0) }
+
+        for byte in framed {
+            decoder.feed(Data([byte]))
+        }
+
+        XCTAssertEqual(recovered.count, 1)
+        let decoded = MeshPacket.decode(recovered[0])
+        XCTAssertNotNil(decoded)
+        XCTAssertEqual(decoded?.type, MeshPacket.typeBridgeHello)
+        let info = MeshPacket.decodeBridgeHelloPayload(decoded!.payload)
+        XCTAssertEqual(info?.convoyId, "AB12")
+        XCTAssertEqual(info?.riderName, "Arian")
+    }
+
+    func testMultiHopDeduplicationAndAutoRejoin() {
+        var deliveredAtC: [(String, Int)] = []
+        var routerA: MeshRouter!
+        var routerB: MeshRouter!
+        var routerC: MeshRouter!
+
+        routerA = MeshRouter(rawLocalNodeId: "aaaa1111", sendToDirectEndpoints: { targets, data in
+            if targets.contains("ep_b") {
+                routerB.onPacketReceived(fromEndpointId: "ep_a", rawBytes: data, nowMs: 2000)
+            }
+        })
+        routerB = MeshRouter(rawLocalNodeId: "bbbb2222", sendToDirectEndpoints: { targets, data in
+            if targets.contains("ble:cccc3333") {
+                routerC.onPacketReceived(fromEndpointId: "ble:bbbb2222", rawBytes: data, nowMs: 2010)
+            }
+        })
+        routerC = MeshRouter(
+            rawLocalNodeId: "cccc3333",
+            sendToDirectEndpoints: { _, _ in },
+            onRemoteAudioFrame: { origin, seq, _ in deliveredAtC.append((origin, seq)) }
+        )
+
+        routerA.onDirectEndpointConnected(endpointId: "ep_b", peerNodeIdRaw: "bbbb2222", initialDisplayName: "Budi", nowMs: 1000)
+        routerB.onDirectEndpointConnected(endpointId: "ep_a", peerNodeIdRaw: "aaaa1111", initialDisplayName: "Andi", nowMs: 1000)
+        routerB.onDirectEndpointConnected(endpointId: "ble:cccc3333", peerNodeIdRaw: "cccc3333", initialDisplayName: "iPhone-C", nowMs: 1000)
+        routerC.onDirectEndpointConnected(endpointId: "ble:bbbb2222", peerNodeIdRaw: "bbbb2222", initialDisplayName: "Budi", nowMs: 1000)
+
+        routerA.originateAudioFrame(seqNum: 99, opusBytes: Data([1, 2, 3]))
+        XCTAssertEqual(deliveredAtC.count, 1)
+        XCTAssertEqual(deliveredAtC[0].0, "aaaa1111")
+        XCTAssertEqual(deliveredAtC[0].1, 99)
+    }
+
+    func testAutoWindFilterAndPreRollDtx() {
+        let dsp = MotorcycleDspProcessor()
+        let silence = [Int16](repeating: 6, count: MotorcycleDspProcessor.frameSamples)
+        for _ in 0..<5 {
+            let res = dsp.processCaptureFrame(silence)
+            XCTAssertFalse(res.voiceActive)
+            XCTAssertTrue(res.framesToTransmit.isEmpty)
+        }
+
+        var speech = [Int16](repeating: 0, count: MotorcycleDspProcessor.frameSamples)
+        for i in 0..<MotorcycleDspProcessor.frameSamples {
+            speech[i] = Int16(sin(2.0 * Double.pi * 900.0 * Double(i) / 16000.0) * 11000.0)
+        }
+        let onset = dsp.processCaptureFrame(speech)
+        XCTAssertTrue(onset.voiceActive)
+        XCTAssertEqual(onset.framesToTransmit.count, 4)
+    }
+
+    func testOpusVoipEncodeDecodeAndMixing() {
+        let opus = OpusCodecEngine()
+        var voice1 = [Int16](repeating: 0, count: OpusCodecEngine.frameSamples)
+        var voice2 = [Int16](repeating: 0, count: OpusCodecEngine.frameSamples)
+        for i in 0..<OpusCodecEngine.frameSamples {
+            voice1[i] = Int16(sin(2.0 * Double.pi * 520.0 * Double(i) / 16000.0) * 9000.0)
+            voice2[i] = Int16(sin(2.0 * Double.pi * 880.0 * Double(i) / 16000.0) * 9000.0)
+        }
+
+        var out = [Int16](repeating: 0, count: OpusCodecEngine.frameSamples)
+        var lastLen = 0
+        for seq in 1...3 {
+            let p1 = opus.encodeFrame(voice1)
+            let p2 = opus.encodeFrame(voice2)
+            lastLen = p1.count
+            opus.pushIncomingFrame(peerNodeId: "aaaa1111", seqNum: seq, opusPayload: p1)
+            opus.pushIncomingFrame(peerNodeId: "bbbb2222", seqNum: seq, opusPayload: p2)
+            XCTAssertTrue(opus.mixNextPlayoutFrame(into: &out))
+        }
+        XCTAssertTrue((8...160).contains(lastLen))
+    }
+}

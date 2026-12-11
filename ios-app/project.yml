@@ -1,0 +1,73 @@
+name: RiderMesh
+options:
+  bundleIdPrefix: id.touring.ridermesh
+  deploymentTarget:
+    iOS: "15.0"
+  xcodeVersion: "15.0"
+  defaultConfig: Release
+
+packages:
+  Opus:
+    url: https://github.com/alta/swift-opus.git
+    from: 0.0.2
+
+targets:
+  RiderMesh:
+    type: application
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: Sources
+    resources:
+      - path: Resources/Info.plist
+    info:
+      path: Resources/Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: id.touring.ridermesh.ios
+        PRODUCT_NAME: RiderMesh
+        MARKETING_VERSION: "1.2.0"
+        CURRENT_PROJECT_VERSION: "3"
+        SWIFT_VERSION: "5.9"
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: Resources/Info.plist
+        ENABLE_BITCODE: NO
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+    dependencies:
+      - package: Opus
+        product: Opus
+      - package: Opus
+        product: Copus
+
+  RiderMeshTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: Tests/RiderMeshTests
+    settings:
+      base:
+        SWIFT_VERSION: "5.9"
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - target: RiderMesh
+      - package: Opus
+        product: Opus
+      - package: Opus
+        product: Copus
+
+schemes:
+  RiderMesh:
+    build:
+      targets:
+        RiderMesh: all
+        RiderMeshTests: [test]
+    run:
+      config: Release
+    test:
+      config: Debug
+      targets:
+        - RiderMeshTests
+    archive:
+      config: Release

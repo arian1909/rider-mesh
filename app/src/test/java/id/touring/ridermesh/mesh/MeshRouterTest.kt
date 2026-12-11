@@ -1,0 +1,145 @@
+package id.touring.ridermesh.mesh
+
+import id.touring.ridermesh.model.PeerConnectionState
+import id.touring.ridermesh.model.QuickAlertType
+import id.touring.ridermesh.model.RiderPeer
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MeshRouterTest {
+
+    @Test
+    fun packetEncodeDecodeAndRelayHopCounting() {
+        val samplePayload = byteArrayOf(10, 20, 30, 40, 50)
+        val original = MeshPacket(
+            type = MeshPacket.TYPE_AUDIO_OPUS,
+            originNodeId = "a1b2c3d4",
+            seqNum = 4099,
+            hopCount = 1,
+            remainingTtl = 5,
+            payload = samplePayload
+        )
+        val decoded = MeshPacket.decode(original.encode())
+        assertNotNull(decoded)
+        assertEquals(original, decoded)
+
+        val relayed = decoded!!.prepareRelayCopy()
+        assertNotNull(relayed)
+        assertEquals(2, relayed!!.hopCount)
+        assertEquals(4, relayed.remainingTtl)
+        assertArrayEquals(samplePayload, relayed.payload)
+    }
+
+    @Test
+    fun diamondMeshRelaysMultiHopAndPreventsDuplicateLoops() {
+        // Simulate 4 nodes in a diamond: A <-> B, A <-> C, B <-> D, C <-> D
+        // When A speaks, D receives packet via both B and C, but MUST decode it ONLY ONCE!
+        val deliveredAtD = mutableListOf<Pair<Int, ByteArray>>()
+        val relaysFromB = mutableListOf<Pair<Set<String>, ByteArray>>()
+        val relaysFromC = mutableListOf<Pair<Set<String>, ByteArray>>()
+
+        val routerB = MeshRouter(
+            rawLocalNodeId = "bbbb2222",
+            sendToDirectEndpoints = { targets, bytes -> relaysFromB += targets to bytes }
+        )
+        val routerC = MeshRouter(
+            rawLocalNodeId = "cccc3333",
+            sendToDirectEndpoints = { targets, bytes -> relaysFromC += targets to bytes }
+        )
+        val routerD = MeshRouter(
+            rawLocalNodeId = "dddd4444",
+            sendToDirectEndpoints = { _, _ -> },
+            onRemoteAudioFrame = { _, seq, opus -> deliveredAtD += seq to opus }
+        )
+
+        routerB.onDirectEndpointConnected("ep_A", "aaaa1111", "Raka", 1000L)
+        routerB.onDirectEndpointConnected("ep_D", "dddd4444", "Sweeper", 1000L)
+
+        routerC.onDirectEndpointConnected("ep_A", "aaaa1111", "Raka", 1000L)
+        routerC.onDirectEndpointConnected("ep_D", "dddd4444", "Sweeper", 1000L)
+
+        routerD.onDirectEndpointConnected("ep_B", "bbbb2222", "Budi", 1000L)
+        routerD.onDirectEndpointConnected("ep_C", "cccc3333", "Candra", 1000L)
+
+        val packetFromA = MeshPacket(
+            type = MeshPacket.TYPE_AUDIO_OPUS,
+            originNodeId = "aaaa1111",
+            seqNum = 77,
+            hopCount = 1,
+            remainingTtl = 5,
+            payload = byteArrayOf(1, 2, 3, 4)
+        ).encode()
+
+        // B and C both receive from A and relay to D
+        routerB.onPacketReceived("ep_A", packetFromA, 1010L)
+        routerC.onPacketReceived("ep_A", packetFromA, 1012L)
+
+        assertEquals(1, relaysFromB.size)
+        assertEquals(setOf("ep_D"), relaysFromB.first().first)
+        assertEquals(1, relaysFromC.size)
+
+        // D receives from B AND from C -> deduplicated to exactly 1 audio frame!
+        routerD.onPacketReceived("ep_B", relaysFromB.first().second, 1015L)
+        routerD.onPacketReceived("ep_C", relaysFromC.first().second, 1018L)
+
+        assertEquals(1, deliveredAtD.size)
+        assertEquals(77, deliveredAtD.first().first)
+
+        val snapshotAtD = routerD.sweepAndSnapshotPeers(1020L)
+        val peerA = snapshotAtD.first { it.nodeId == "aaaa1111" }
+        assertEquals(PeerConnectionState.RELAYED_MULTI_HOP, peerA.connectionState)
+        assertEquals(2, peerA.hopCount)
+    }
+
+    @Test
+    fun dynamicOrderShuffleAndOutOfRangeAutoRejoinWorkSeamlessly() {
+        val outOfRangeEvents = mutableListOf<RiderPeer>()
+        val rejoinedEvents = mutableListOf<RiderPeer>()
+        val receivedAlerts = mutableListOf<QuickAlertType>()
+
+        val routerA = MeshRouter(
+            rawLocalNodeId = "aaaa1111",
+            sendToDirectEndpoints = { _, _ -> },
+            onQuickAlertReceived = { _, _, alert -> receivedAlerts += alert },
+            onPeerOutOfRange = { outOfRangeEvents += it },
+            onPeerRejoined = { rejoinedEvents += it }
+        )
+
+        // Initially Rider E is directly behind Rider A (1 hop)
+        routerA.onDirectEndpointConnected("ep_E", "eeee5555", "Eko", 1_000L)
+        assertEquals(PeerConnectionState.DIRECT_1_HOP, routerA.sweepAndSnapshotPeers(1_500L).single().connectionState)
+
+        // Scenario 1: Rider E drops behind a truck and disconnects directly, AND no relay arrives for >7.5s
+        routerA.onDirectEndpointDisconnected("ep_E")
+        val peersAfterLag = routerA.sweepAndSnapshotPeers(10_000L)
+        assertEquals(1, outOfRangeEvents.size)
+        assertEquals("Eko", outOfRangeEvents.single().displayName)
+        assertEquals(PeerConnectionState.OUT_OF_RANGE_WAITING, peersAfterLag.single().connectionState)
+
+        // Scenario 2: Rider E catches up to the back of Rider B (2 hops from A) -> instant auto-rejoin via relay!
+        routerA.onDirectEndpointConnected("ep_B", "bbbb2222", "Budi", 11_000L)
+        val relayedAlertFromE = MeshPacket(
+            type = MeshPacket.TYPE_QUICK_ALERT,
+            originNodeId = "eeee5555",
+            seqNum = 9,
+            hopCount = 2,
+            remainingTtl = 4,
+            payload = byteArrayOf(QuickAlertType.WAIT_FOR_ME.code)
+        ).encode()
+        routerA.onPacketReceived("ep_B", relayedAlertFromE, 12_000L)
+
+        assertEquals(1, rejoinedEvents.size)
+        assertEquals(QuickAlertType.WAIT_FOR_ME, receivedAlerts.single())
+        val peerEViaRelay = routerA.sweepAndSnapshotPeers(12_100L).first { it.nodeId == "eeee5555" }
+        assertEquals(PeerConnectionState.RELAYED_MULTI_HOP, peerEViaRelay.connectionState)
+
+        // Scenario 3: Rider E overtakes everyone to the very front right next to A (1 hop again)!
+        routerA.onDirectEndpointConnected("ep_E_new", "eeee5555", "Eko", 15_000L)
+        val peerEAtFront = routerA.sweepAndSnapshotPeers(15_100L).first { it.nodeId == "eeee5555" }
+        assertEquals(PeerConnectionState.DIRECT_1_HOP, peerEAtFront.connectionState)
+        assertTrue(peerEAtFront.hopCount == 1)
+    }
+}
