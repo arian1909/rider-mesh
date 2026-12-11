@@ -21,7 +21,7 @@ class OpusCodecEngine {
         const val SAMPLE_RATE = 16000
         const val CHANNELS = 1
         const val FRAME_SAMPLES = 320 // 20 ms
-        private const val BITRATE_BPS = 20000
+        private const val BITRATE_BPS = 28000
         private const val MAX_ENCODED_BYTES = 256
         private const val MAX_JITTER_FRAMES = 6 // 120 ms hard ceiling to prevent bufferbloat
     }
@@ -30,10 +30,10 @@ class OpusCodecEngine {
     private val encoder = OpusEncoder(SAMPLE_RATE, CHANNELS, OpusApplication.OPUS_APPLICATION_VOIP).apply {
         bitrate = BITRATE_BPS
         signalType = OpusSignal.OPUS_SIGNAL_VOICE
-        complexity = 5
+        complexity = 8
         useVBR = true
         useInbandFEC = true
-        packetLossPercent = 10
+        packetLossPercent = 12
     }
     private val encodeScratch = ByteArray(MAX_ENCODED_BYTES)
 
@@ -70,9 +70,11 @@ class OpusCodecEngine {
             if (stream.queue.any { it.seqNum == seqNum }) return
 
             stream.queue.addLast(QueuedFrame(seqNum, opusPayload))
-            // Sort tiny deque by sequence number (handles minor multi-hop out-of-order arrival)
+            // Sort tiny deque with 16-bit sequence wraparound tolerance
             if (stream.queue.size > 1) {
-                val sorted = stream.queue.sortedBy { it.seqNum }
+                val sorted = stream.queue.sortedWith { a, b ->
+                    ((a.seqNum - b.seqNum) shl 16) shr 16
+                }
                 stream.queue.clear()
                 stream.queue.addAll(sorted)
             }
@@ -145,8 +147,11 @@ class OpusCodecEngine {
                 }
 
                 if (contributed) {
+                    val plcScale = if (stream.consecutivePlcFrames > 0) {
+                        if (stream.consecutivePlcFrames == 1) 0.85f else 0.65f
+                    } else 1.0f
                     for (i in 0 until FRAME_SAMPLES) {
-                        mixFloat[i] += stream.decodeScratch[i] / 32768f
+                        mixFloat[i] += (stream.decodeScratch[i] / 32768f) * plcScale
                     }
                     activeSpeakers++
                 }

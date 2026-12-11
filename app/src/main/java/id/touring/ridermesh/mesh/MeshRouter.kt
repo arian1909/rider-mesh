@@ -32,7 +32,9 @@ class MeshRouter(
     val localNodeId: String = MeshPacket.normalizeNodeId(rawLocalNodeId)
 
     companion object {
-        private const val DEDUP_WINDOW_PER_PEER = 320
+        private const val DEDUP_AUDIO_WINDOW_PER_PEER = 320
+        private const val DEDUP_CONTROL_WINDOW_PER_PEER = 2048
+        private const val ALERT_DELIVERY_COOLDOWN_MS = 4_000L
         const val INTERNET_RELAY_ENDPOINT_ID = "relay:mqtt"
         const val PEER_SPEAKING_TIMEOUT_MS = 380L
         const val PEER_OUT_OF_RANGE_TIMEOUT_MS = 7_500L
@@ -42,8 +44,11 @@ class MeshRouter(
     private val endpointToNodeId = LinkedHashMap<String, String>()
     private val nodeIdToEndpoint = LinkedHashMap<String, String>()
 
-    private val seenPacketsByOrigin = HashMap<String, ArrayDeque<Int>>()
-    private val seenSetsByOrigin = HashMap<String, HashSet<Int>>()
+    private val seenAudioPacketsByOrigin = HashMap<String, ArrayDeque<Int>>()
+    private val seenAudioSetsByOrigin = HashMap<String, HashSet<Int>>()
+    private val seenControlPacketsByOrigin = HashMap<String, ArrayDeque<Int>>()
+    private val seenControlSetsByOrigin = HashMap<String, HashSet<Int>>()
+    private val recentAlertDeliveries = HashMap<String, Long>()
 
     private val knownPeers = LinkedHashMap<String, MutablePeerRecord>()
     private var controlSeqCounter: Int = 0
@@ -374,7 +379,7 @@ class MeshRouter(
             }
 
             MeshPacket.TYPE_QUICK_ALERT -> {
-                if (packet.payload.isNotEmpty()) {
+                if (packet.payload.isNotEmpty() && shouldDeliverAlertSemantic(packet, nowMs)) {
                     val alert = QuickAlertType.fromCode(packet.payload[0])
                     if (alert != null) {
                         onQuickAlertReceived(packet.originNodeId, peer.displayName, alert)
@@ -395,12 +400,14 @@ class MeshRouter(
             }
 
             MeshPacket.TYPE_HAZARD_WAYPOINT -> {
-                val wp = MeshPacket.decodeWaypointPayload(packet.payload, packet.originNodeId)
-                if (wp != null) {
-                    if (wp.senderName.isNotBlank() && peer.displayName.startsWith("Rider ")) {
-                        peer.displayName = wp.senderName
+                if (shouldDeliverAlertSemantic(packet, nowMs)) {
+                    val wp = MeshPacket.decodeWaypointPayload(packet.payload, packet.originNodeId)
+                    if (wp != null) {
+                        if (wp.senderName.isNotBlank() && peer.displayName.startsWith("Rider ")) {
+                            peer.displayName = wp.senderName
+                        }
+                        onWaypointReceived(wp)
                     }
-                    onWaypointReceived(wp)
                 }
             }
 
@@ -412,29 +419,33 @@ class MeshRouter(
                         peer.longitude = sos.longitude
                         peer.lastGpsUpdateMs = nowMs
                     }
-                    onSosAlertReceived(sos)
+                    if (sos.state == SosStateType.CANCELLED_OK || shouldDeliverAlertSemantic(packet, nowMs)) {
+                        onSosAlertReceived(sos)
+                    }
                 }
             }
 
             MeshPacket.TYPE_RIDER_STATUS -> {
-                val st = MeshPacket.decodeRiderStatusPayload(packet.payload)
-                if (st != null) {
-                    peer.latestStatus = st.status
-                    if (st.latitude != null && st.longitude != null) {
-                        peer.latitude = st.latitude
-                        peer.longitude = st.longitude
-                        peer.lastGpsUpdateMs = nowMs
-                    }
-                    onRiderStatusReceived(
-                        RiderStatusBanner(
-                            originNodeId = packet.originNodeId,
-                            senderName = st.senderName.ifBlank { peer.displayName },
-                            status = st.status,
-                            latitude = st.latitude,
-                            longitude = st.longitude,
-                            timestampMs = nowMs
+                if (shouldDeliverAlertSemantic(packet, nowMs)) {
+                    val st = MeshPacket.decodeRiderStatusPayload(packet.payload)
+                    if (st != null) {
+                        peer.latestStatus = st.status
+                        if (st.latitude != null && st.longitude != null) {
+                            peer.latitude = st.latitude
+                            peer.longitude = st.longitude
+                            peer.lastGpsUpdateMs = nowMs
+                        }
+                        onRiderStatusReceived(
+                            RiderStatusBanner(
+                                originNodeId = packet.originNodeId,
+                                senderName = st.senderName.ifBlank { peer.displayName },
+                                status = st.status,
+                                latitude = st.latitude,
+                                longitude = st.longitude,
+                                timestampMs = nowMs
+                            )
                         )
-                    )
+                    }
                 }
             }
         }
@@ -447,8 +458,8 @@ class MeshRouter(
             if (forwardEndpoints.isNotEmpty()) {
                 sendToDirectEndpoints(forwardEndpoints, encodedRelay)
             }
-            // Bridge non-voice telemetry/safety packets from blankspot mesh peers to encrypted internet relay!
-            if (!fromRelay && isRelayBridgeableType(packet.type)) {
+            // Bridge direct-neighbor blankspot packets to internet relay without multi-hop broker echo storms
+            if (!fromRelay && packet.hopCount <= 1 && isRelayBridgeableType(packet.type)) {
                 sendToInternetRelay(encodedRelay)
             }
         }
@@ -489,8 +500,11 @@ class MeshRouter(
     fun clearAll() {
         endpointToNodeId.clear()
         nodeIdToEndpoint.clear()
-        seenPacketsByOrigin.clear()
-        seenSetsByOrigin.clear()
+        seenAudioPacketsByOrigin.clear()
+        seenAudioSetsByOrigin.clear()
+        seenControlPacketsByOrigin.clear()
+        seenControlSetsByOrigin.clear()
+        recentAlertDeliveries.clear()
         knownPeers.clear()
     }
 
@@ -563,15 +577,36 @@ class MeshRouter(
 
     private fun markSeen(originNodeId: String, packetType: Byte, seqNum: Int): Boolean {
         val key = ((packetType.toInt() and 0xFF) shl 16) or (seqNum and 0xFFFF)
-        val set = seenSetsByOrigin.getOrPut(originNodeId) { HashSet(DEDUP_WINDOW_PER_PEER * 2) }
+        val isAudio = packetType == MeshPacket.TYPE_AUDIO_OPUS
+        val setsMap = if (isAudio) seenAudioSetsByOrigin else seenControlSetsByOrigin
+        val dequesMap = if (isAudio) seenAudioPacketsByOrigin else seenControlPacketsByOrigin
+        val maxWindow = if (isAudio) DEDUP_AUDIO_WINDOW_PER_PEER else DEDUP_CONTROL_WINDOW_PER_PEER
+
+        val set = setsMap.getOrPut(originNodeId) { HashSet(maxWindow * 2) }
         if (!set.add(key)) {
             return false
         }
-        val deque = seenPacketsByOrigin.getOrPut(originNodeId) { ArrayDeque(DEDUP_WINDOW_PER_PEER + 4) }
+        val deque = dequesMap.getOrPut(originNodeId) { ArrayDeque(maxWindow + 4) }
         deque.addLast(key)
-        while (deque.size > DEDUP_WINDOW_PER_PEER) {
+        while (deque.size > maxWindow) {
             val evicted = deque.removeFirst()
             set.remove(evicted)
+        }
+        return true
+    }
+
+    private fun shouldDeliverAlertSemantic(packet: MeshPacket, nowMs: Long): Boolean {
+        val sig = "${packet.originNodeId}:${packet.type}:${packet.payload.contentHashCode()}"
+        val lastMs = recentAlertDeliveries[sig]
+        if (lastMs != null && (nowMs - lastMs) < ALERT_DELIVERY_COOLDOWN_MS) {
+            return false
+        }
+        recentAlertDeliveries[sig] = nowMs
+        if (recentAlertDeliveries.size > 128) {
+            val it = recentAlertDeliveries.entries.iterator()
+            while (it.hasNext()) {
+                if (nowMs - it.next().value > ALERT_DELIVERY_COOLDOWN_MS * 4) it.remove()
+            }
         }
         return true
     }

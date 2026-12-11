@@ -111,7 +111,7 @@ fun ConvoyRadarMapSection(
     cacheTotal: Int,
     @Suppress("UNUSED_PARAMETER") onTileReady: () -> Unit,
     onRequestCacheArea: (lat: Double, lon: Double, isDark: Boolean) -> Unit,
-    onDropWaypoint: (WaypointCategory) -> Unit,
+    @Suppress("UNUSED_PARAMETER") onDropWaypoint: (WaypointCategory) -> Unit,
     onSendRiderStatus: (RiderStatusType) -> Unit,
     onTriggerManualSos: () -> Unit
 ) {
@@ -402,64 +402,7 @@ fun ConvoyRadarMapSection(
             }
         }
 
-        // 2. GPS Road Hazard & Regroup Pin Controls
-        Card(
-            colors = CardDefaults.cardColors(containerColor = p.cardSurface),
-            shape = RoundedCornerShape(20.dp),
-            border = BorderStroke(1.dp, p.cardBorder)
-        ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = strings.hazardDropTitle,
-                    color = p.textSecondary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    TacticalPinButton(
-                        modifier = Modifier.weight(1f),
-                        icon = WaypointCategory.POTHOLE.iconKind,
-                        label = WaypointCategory.POTHOLE.label(strings),
-                        accent = p.amberTactical,
-                        onClick = { onDropWaypoint(WaypointCategory.POTHOLE) }
-                    )
-                    TacticalPinButton(
-                        modifier = Modifier.weight(1f),
-                        icon = WaypointCategory.SLIPPERY_GRAVEL.iconKind,
-                        label = WaypointCategory.SLIPPERY_GRAVEL.label(strings),
-                        accent = p.amberTactical,
-                        onClick = { onDropWaypoint(WaypointCategory.SLIPPERY_GRAVEL) }
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    TacticalPinButton(
-                        modifier = Modifier.weight(1f),
-                        icon = WaypointCategory.ROAD_CLOSED.iconKind,
-                        label = WaypointCategory.ROAD_CLOSED.label(strings),
-                        accent = p.dangerTactical,
-                        onClick = { onDropWaypoint(WaypointCategory.ROAD_CLOSED) }
-                    )
-                    TacticalPinButton(
-                        modifier = Modifier.weight(1f),
-                        icon = WaypointCategory.REGROUP_POINT.iconKind,
-                        label = strings.setRegroupHereBtn,
-                        accent = p.accentPrimary,
-                        onClick = { onDropWaypoint(WaypointCategory.REGROUP_POINT) }
-                    )
-                }
-            }
-        }
-
-        // 3. 1-Tap Long-Range Rider Status Beacon & Manual SOS
+        // 2. 1-Tap Long-Range Rider Status Beacon & Manual SOS
         Card(
             colors = CardDefaults.cardColors(containerColor = p.cardSurface),
             shape = RoundedCornerShape(20.dp),

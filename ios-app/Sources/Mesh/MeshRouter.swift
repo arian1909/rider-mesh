@@ -2,7 +2,9 @@ import Foundation
 
 /// Swift port of Stateless Dual-Path Managed-Flooding Mesh Router & Convoy Presence Tracker.
 final class MeshRouter {
-    static let dedupWindowPerPeer = 320
+    static let dedupAudioWindowPerPeer = 320
+    static let dedupControlWindowPerPeer = 2048
+    static let alertDeliveryCooldownMs: Int64 = 4_000
     static let internetRelayEndpointId = "relay:mqtt"
     static let peerSpeakingTimeoutMs: Int64 = 380
     static let peerOutOfRangeTimeoutMs: Int64 = 7_500
@@ -24,8 +26,11 @@ final class MeshRouter {
 
     private var endpointToNodeId: [String: String] = [:]
     private var nodeIdToEndpoint: [String: String] = [:]
-    private var seenPacketsByOrigin: [String: [Int]] = [:]
-    private var seenSetsByOrigin: [String: Set<Int>] = [:]
+    private var seenAudioPacketsByOrigin: [String: [Int]] = [:]
+    private var seenAudioSetsByOrigin: [String: Set<Int>] = [:]
+    private var seenControlPacketsByOrigin: [String: [Int]] = [:]
+    private var seenControlSetsByOrigin: [String: Set<Int>] = [:]
+    private var recentAlertDeliveries: [String: Int64] = [:]
     private var knownPeers: [String: MutablePeerRecord] = [:]
     private var controlSeqCounter = 0
 
@@ -376,7 +381,10 @@ final class MeshRouter {
             }
 
         case MeshPacket.typeQuickAlert:
-            if let code = packet.payload.first, let alert = QuickAlertType(rawValue: code) {
+            if shouldDeliverAlertSemantic(packet, nowMs: nowMs),
+               let code = packet.payload.first,
+               let alert = QuickAlertType(rawValue: code)
+            {
                 alertCallbackData = (packet.originNodeId, peer.displayName, alert)
             }
 
@@ -391,7 +399,9 @@ final class MeshRouter {
             }
 
         case MeshPacket.typeHazardWaypoint:
-            if let wp = MeshPacket.decodeWaypointPayload(packet.payload, originNodeId: packet.originNodeId) {
+            if shouldDeliverAlertSemantic(packet, nowMs: nowMs),
+               let wp = MeshPacket.decodeWaypointPayload(packet.payload, originNodeId: packet.originNodeId)
+            {
                 if !wp.senderName.isEmpty && peer.displayName.hasPrefix("Rider ") {
                     peer.displayName = wp.senderName
                 }
@@ -405,11 +415,15 @@ final class MeshRouter {
                     peer.longitude = sos.longitude
                     peer.lastGpsUpdateMs = nowMs
                 }
-                sosCallback = sos
+                if sos.state == .cancelledOk || shouldDeliverAlertSemantic(packet, nowMs: nowMs) {
+                    sosCallback = sos
+                }
             }
 
         case MeshPacket.typeRiderStatus:
-            if let st = MeshPacket.decodeRiderStatusPayload(packet.payload) {
+            if shouldDeliverAlertSemantic(packet, nowMs: nowMs),
+               let st = MeshPacket.decodeRiderStatusPayload(packet.payload)
+            {
                 peer.latestStatus = st.status
                 if let lat = st.latitude, let lon = st.longitude {
                     peer.latitude = lat
@@ -438,7 +452,7 @@ final class MeshRouter {
             if !forwardEndpoints.isEmpty {
                 relayTargetsAndData = (forwardEndpoints, encoded)
             }
-            if !fromRelay && Self.isRelayBridgeable(packet.type) {
+            if !fromRelay && packet.hopCount <= 1 && Self.isRelayBridgeable(packet.type) {
                 bridgeOutToInternet = encoded
             }
         }
@@ -499,8 +513,11 @@ final class MeshRouter {
         lock.lock()
         endpointToNodeId.removeAll()
         nodeIdToEndpoint.removeAll()
-        seenPacketsByOrigin.removeAll()
-        seenSetsByOrigin.removeAll()
+        seenAudioPacketsByOrigin.removeAll()
+        seenAudioSetsByOrigin.removeAll()
+        seenControlPacketsByOrigin.removeAll()
+        seenControlSetsByOrigin.removeAll()
+        recentAlertDeliveries.removeAll()
         knownPeers.removeAll()
         lock.unlock()
     }
@@ -566,18 +583,37 @@ final class MeshRouter {
 
     private func markSeen(originNodeId: String, packetType: UInt8, seqNum: Int) -> Bool {
         let key = (Int(packetType) << 16) | (seqNum & 0xFFFF)
-        var set = seenSetsByOrigin[originNodeId] ?? []
+        let isAudio = (packetType == MeshPacket.typeAudioOpus)
+        let maxWindow = isAudio ? Self.dedupAudioWindowPerPeer : Self.dedupControlWindowPerPeer
+        var set = (isAudio ? seenAudioSetsByOrigin[originNodeId] : seenControlSetsByOrigin[originNodeId]) ?? []
         if set.contains(key) { return false }
         set.insert(key)
 
-        var deque = seenPacketsByOrigin[originNodeId] ?? []
+        var deque = (isAudio ? seenAudioPacketsByOrigin[originNodeId] : seenControlPacketsByOrigin[originNodeId]) ?? []
         deque.append(key)
-        while deque.count > Self.dedupWindowPerPeer {
+        while deque.count > maxWindow {
             let evicted = deque.removeFirst()
             set.remove(evicted)
         }
-        seenSetsByOrigin[originNodeId] = set
-        seenPacketsByOrigin[originNodeId] = deque
+        if isAudio {
+            seenAudioSetsByOrigin[originNodeId] = set
+            seenAudioPacketsByOrigin[originNodeId] = deque
+        } else {
+            seenControlSetsByOrigin[originNodeId] = set
+            seenControlPacketsByOrigin[originNodeId] = deque
+        }
+        return true
+    }
+
+    private func shouldDeliverAlertSemantic(_ packet: MeshPacket, nowMs: Int64) -> Bool {
+        let sig = "\(packet.originNodeId):\(packet.type):\(packet.payload.base64EncodedString())"
+        if let prev = recentAlertDeliveries[sig], (nowMs - prev) < Self.alertDeliveryCooldownMs {
+            return false
+        }
+        recentAlertDeliveries[sig] = nowMs
+        if recentAlertDeliveries.count > 128 {
+            recentAlertDeliveries = recentAlertDeliveries.filter { (nowMs - $0.value) <= Self.alertDeliveryCooldownMs * 4 }
+        }
         return true
     }
 

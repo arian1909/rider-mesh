@@ -103,21 +103,61 @@ struct ActiveRideView: View {
                     optionsCard
 
                     if !viewModel.recentEvents.isEmpty {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(s.meshActivityLogTitle)
-                                .font(.caption2.bold())
-                                .foregroundColor(palette.textSecondary)
-                            ForEach(viewModel.recentEvents.prefix(3), id: \.self) { ev in
-                                Text(ev)
-                                    .font(.caption)
-                                    .foregroundColor(palette.textPrimary)
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                HStack(spacing: 7) {
+                                    KonvoxVectorIcon(kind: .meshNodes, tint: palette.accentSilver, size: 15)
+                                    Text(s.meshActivityLogTitle)
+                                        .font(.caption.bold())
+                                        .foregroundColor(palette.textPrimary)
+                                }
+                                Spacer()
+                                Text("\(viewModel.recentEvents.count)")
+                                    .font(.caption2.bold())
+                                    .foregroundColor(palette.accentSilver)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(palette.silverSoftBg)
+                                    .cornerRadius(8)
+                            }
+                            ForEach(viewModel.recentEvents.prefix(4), id: \.self) { rawEvent in
+                                let parsed = parseActivityLogEntry(rawEvent)
+                                let tint: Color = {
+                                    switch parsed.level {
+                                    case "LIVE": return palette.liveTactical
+                                    case "DANGER": return palette.dangerTactical
+                                    case "AMBER": return palette.amberTactical
+                                    default: return palette.accentSilver
+                                    }
+                                }()
+                                HStack(spacing: 9) {
+                                    KonvoxVectorIcon(kind: parsed.iconKind, tint: tint, size: 14)
+                                        .frame(width: 26, height: 26)
+                                        .background(tint.opacity(0.16))
+                                        .cornerRadius(8)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(parsed.tagLabel)
+                                            .font(.system(size: 10, weight: .heavy))
+                                            .foregroundColor(tint)
+                                        Text(parsed.message)
+                                            .font(.caption)
+                                            .foregroundColor(palette.textPrimary)
+                                            .lineLimit(2)
+                                    }
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 8)
+                                .background(palette.cardElevated)
+                                .cornerRadius(12)
+                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.cardBorder.opacity(0.7), lineWidth: 1))
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(13)
+                        .padding(14)
                         .background(palette.cardSurface)
-                        .cornerRadius(16)
-                        .overlay(RoundedRectangle(cornerRadius: 16).stroke(palette.cardBorder, lineWidth: 1))
+                        .cornerRadius(20)
+                        .overlay(RoundedRectangle(cornerRadius: 20).stroke(palette.cardBorder, lineWidth: 1))
                     }
 
                     Button {
@@ -208,31 +248,36 @@ struct ActiveRideView: View {
                 }
                 Spacer()
 
-                Button { viewModel.toggleLanguage() } label: {
-                    Text(viewModel.language.shortLabel)
-                        .font(.caption.bold())
-                        .foregroundColor(palette.textPrimary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 8)
-                        .background(palette.cardElevated)
-                        .cornerRadius(10)
-                }
+                HStack(spacing: 6) {
+                    Button { viewModel.toggleLanguage() } label: {
+                        Text(viewModel.language.shortLabel)
+                            .font(.caption.bold())
+                            .foregroundColor(palette.textPrimary)
+                            .padding(.horizontal, 10)
+                            .frame(height: 34)
+                            .background(palette.cardElevated)
+                            .cornerRadius(10)
+                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.cardBorder, lineWidth: 1))
+                    }
 
-                Button { viewModel.cycleThemeMode() } label: {
-                    let icon = viewModel.themeMode == .system ? "circle.lefthalf.filled" : (viewModel.themeMode == .light ? "sun.max.fill" : "moon.fill")
-                    Image(systemName: icon)
-                        .foregroundColor(palette.accentSilver)
-                        .frame(width: 36, height: 36)
-                        .background(palette.cardElevated)
-                        .cornerRadius(10)
-                }
+                    Button { viewModel.cycleThemeMode() } label: {
+                        let icon = viewModel.themeMode == .system ? "circle.lefthalf.filled" : (viewModel.themeMode == .light ? "sun.max.fill" : "moon.fill")
+                        Image(systemName: icon)
+                            .foregroundColor(palette.accentSilver)
+                            .frame(width: 34, height: 34)
+                            .background(palette.cardElevated)
+                            .cornerRadius(10)
+                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.cardBorder, lineWidth: 1))
+                    }
 
-                Button { showQrSheet = true } label: {
-                    Image(systemName: "qrcode")
-                        .foregroundColor(palette.textPrimary)
-                        .frame(width: 36, height: 36)
-                        .background(palette.silverSoftBg)
-                        .cornerRadius(10)
+                    Button { showQrSheet = true } label: {
+                        Image(systemName: "qrcode")
+                            .foregroundColor(palette.textPrimary)
+                            .frame(width: 34, height: 34)
+                            .background(palette.silverSoftBg)
+                            .cornerRadius(10)
+                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.cardBorder, lineWidth: 1))
+                    }
                 }
             }
 
@@ -741,5 +786,28 @@ struct ActiveRideView: View {
         let scaled = outputImage.transformed(by: CGAffineTransform(scaleX: 8, y: 8))
         guard let cgimg = context.createCGImage(scaled, from: scaled.extent) else { return nil }
         return UIImage(cgImage: cgimg)
+    }
+
+    private func parseActivityLogEntry(_ raw: String) -> (tagLabel: String, message: String, iconKind: KonvoxIconKind, level: String) {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        var tag = "INFO"
+        var body = trimmed
+        if trimmed.hasPrefix("["), let closeIdx = trimmed.firstIndex(of: "]"), closeIdx > trimmed.index(after: trimmed.startIndex) {
+            tag = String(trimmed[trimmed.index(after: trimmed.startIndex)..<closeIdx]).uppercased()
+            let after = trimmed.index(after: closeIdx)
+            if after < trimmed.endIndex {
+                body = String(trimmed[after...]).trimmingCharacters(in: .whitespaces)
+            }
+        }
+        switch tag {
+        case "LIVE": return ("LIVE", body, .meshNodes, "LIVE")
+        case "JOIN", "SYNC": return ("MESH", body, .meshNodes, "LIVE")
+        case "ALERT", "WARN": return ("SINYAL", body, .hazardTriangle, "AMBER")
+        case "SOS": return ("SOS", body, .sosShield, "DANGER")
+        case "STATUS": return ("STATUS", body, .trafficSignal, "INFO")
+        case "PIN", "GPS": return ("LOKASI", body, .tacticalMap, "INFO")
+        case "WAIT": return ("JARAK", body, .waitClock, "AMBER")
+        default: return (tag, body, .meshNodes, "INFO")
+        }
     }
 }

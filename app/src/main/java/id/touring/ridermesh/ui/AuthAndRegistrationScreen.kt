@@ -134,51 +134,65 @@ fun AuthAndRegistrationScreen(
             // Top Brand Bar with Custom KONVOX X/Y Mark + Switchers
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                KonvoxBrandMark(size = 46.dp)
-                Spacer(Modifier.width(12.dp))
+                KonvoxBrandMark(size = 44.dp)
                 Column(modifier = Modifier.weight(1f)) {
-                    KonvoxWordmark(fontSize = 22.sp, color = p.textPrimary, spurColor = p.accentSilver)
+                    KonvoxWordmark(fontSize = 20.sp, color = p.textPrimary, spurColor = p.accentSilver)
                     Spacer(Modifier.height(3.dp))
                     Text(
                         text = strings.appTagline,
                         color = p.textSecondary,
-                        fontSize = 11.sp
+                        fontSize = 11.sp,
+                        maxLines = 2
                     )
                 }
-                Surface(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable { onToggleLanguage() },
-                    color = p.cardSurface,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, p.cardBorder)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = language.shortLabel,
-                        color = p.textPrimary,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                    )
-                }
-                Spacer(Modifier.width(6.dp))
-                IconButton(
-                    onClick = onCycleThemeMode,
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(p.cardSurface)
-                ) {
-                    val icon = when (themeMode) {
-                        AppThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
-                        AppThemeMode.LIGHT -> Icons.Rounded.LightMode
-                        AppThemeMode.DARK -> Icons.Rounded.DarkMode
+                    Surface(
+                        modifier = Modifier
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onToggleLanguage() },
+                        color = p.cardSurface,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, p.cardBorder)
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = language.shortLabel,
+                                color = p.textPrimary,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
-                    Icon(icon, contentDescription = null, tint = p.accentSilver, modifier = Modifier.size(18.dp))
+                    Surface(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onCycleThemeMode() },
+                        color = p.cardSurface,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, p.cardBorder)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            val icon = when (themeMode) {
+                                AppThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
+                                AppThemeMode.LIGHT -> Icons.Rounded.LightMode
+                                AppThemeMode.DARK -> Icons.Rounded.DarkMode
+                            }
+                            Icon(icon, contentDescription = null, tint = p.accentSilver, modifier = Modifier.size(18.dp))
+                        }
+                    }
                 }
             }
 
@@ -308,11 +322,7 @@ fun AuthAndRegistrationScreen(
                                 )
                                 Spacer(Modifier.width(10.dp))
                                 Text(
-                                    text = if (googleProviderEnabled == true) {
-                                        strings.authGoogleSsoBtn
-                                    } else {
-                                        strings.authPickGmailDeviceBtn
-                                    },
+                                    text = strings.authGoogleSsoBtn,
                                     color = p.textPrimary,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1

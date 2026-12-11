@@ -199,15 +199,34 @@ class RiderMeshViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun startGoogleSsoUrl(): String? {
+    fun requestGoogleOAuthLaunch(
+        disabledMsg: String,
+        onLaunchBrowser: (String) -> Unit
+    ) {
         _authErrorMessage.value = null
-        if (_googleProviderEnabled.value == false) {
-            return null
+        _authInfoMessage.value = null
+        if (_googleProviderEnabled.value == true) {
+            val verifier = SupabaseAuthClient.generateCodeVerifier()
+            prefs.pendingPkceVerifier = verifier
+            val challenge = SupabaseAuthClient.computeS256Challenge(verifier)
+            onLaunchBrowser(SupabaseAuthClient.buildGooglePkceAuthorizeUrl(challenge))
+            return
         }
-        val verifier = SupabaseAuthClient.generateCodeVerifier()
-        prefs.pendingPkceVerifier = verifier
-        val challenge = SupabaseAuthClient.computeS256Challenge(verifier)
-        return SupabaseAuthClient.buildGooglePkceAuthorizeUrl(challenge)
+        _isAuthBusy.value = true
+        viewModelScope.launch(Dispatchers.IO) {
+            val enabledNow = SupabaseAuthClient.isGoogleProviderEnabled()
+            _googleProviderEnabled.value = enabledNow
+            _isAuthBusy.value = false
+            if (enabledNow) {
+                val verifier = SupabaseAuthClient.generateCodeVerifier()
+                prefs.pendingPkceVerifier = verifier
+                val challenge = SupabaseAuthClient.computeS256Challenge(verifier)
+                val url = SupabaseAuthClient.buildGooglePkceAuthorizeUrl(challenge)
+                launch(Dispatchers.Main) { onLaunchBrowser(url) }
+            } else {
+                _authErrorMessage.value = SupabaseAuthClient.sanitizeErrorMessage(disabledMsg)
+            }
+        }
     }
 
     fun markGoogleSsoUnavailableHint(msg: String) {

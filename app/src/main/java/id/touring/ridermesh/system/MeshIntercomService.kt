@@ -226,6 +226,8 @@ class MeshIntercomService : Service() {
     private var heartbeatJob: Job? = null
     private var uiSyncJob: Job? = null
     private var noticeClearJob: Job? = null
+    private var lastOutgoingActionKey: String = ""
+    private var lastOutgoingActionMs: Long = 0L
     private var wifiLock: WifiManager.WifiLock? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var mediaSession: MediaSessionCompat? = null
@@ -388,12 +390,7 @@ class MeshIntercomService : Service() {
                     timestampEpochSec = System.currentTimeMillis() / 1000L,
                     medicalTag = prefs.medicalSosTag
                 )
-                serviceScope.launch(Dispatchers.Default) {
-                    repeat(3) {
-                        meshRouter.originateSosAlert(event)
-                        delay(280L)
-                    }
-                }
+                meshRouter.originateSosAlert(event)
                 appendEventLog("[SOS] ${prefs.riderName} (${stateType.name})")
                 vibrateNotice()
             },
@@ -600,20 +597,25 @@ class MeshIntercomService : Service() {
         )
     }
 
+    private fun isDuplicateTap(actionKey: String): Boolean {
+        val now = System.currentTimeMillis()
+        if (actionKey == lastOutgoingActionKey && (now - lastOutgoingActionMs) < 1_500L) {
+            return true
+        }
+        lastOutgoingActionKey = actionKey
+        lastOutgoingActionMs = now
+        return false
+    }
+
     private fun handleOutgoingQuickAlert(alertType: QuickAlertType) {
+        if (isDuplicateTap("alert:${alertType.name}")) return
         val s = currentStrings()
         meshRouter.originateQuickAlert(alertType)
-        if (alertType == QuickAlertType.HAZARD_AHEAD && _uiState.value.localGpsFix != null) {
-            dropWaypointInternal(WaypointCategory.POTHOLE, speakConfirmation = false)
-        }
         val label = alertType.buttonLabel(s)
         val tone = if (alertType == QuickAlertType.HAZARD_AHEAD) NoticeTone.DANGER else NoticeTone.AMBER
         showActionNotice(
             ActionNoticeBanner(
                 title = s.noticeSentTitle(label),
-                subtitle = if (alertType == QuickAlertType.HAZARD_AHEAD && _uiState.value.localGpsFix == null) {
-                    s.noticeGpsPendingSub
-                } else "",
                 iconKind = alertType.iconKind,
                 tone = tone
             )
@@ -677,6 +679,7 @@ class MeshIntercomService : Service() {
     }
 
     private fun handleOutgoingRiderStatus(status: RiderStatusType) {
+        if (isDuplicateTap("status:${status.name}")) return
         val s = currentStrings()
         val fix = _uiState.value.localGpsFix
         meshRouter.originateRiderStatus(

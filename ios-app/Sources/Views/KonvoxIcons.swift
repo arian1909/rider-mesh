@@ -38,50 +38,32 @@ struct KonvoxBrandMark: View {
     }
 }
 
-/// Mixed-case konVO + custom vector y/x diagonal-descender ambigram (reads both konVOx and konVOy).
+/// Exact cropped konVOx wordmark artwork with transparent background, switching cleanly for Dark/Light surfaces.
 struct KonvoxWordmark: View {
     var fontSize: CGFloat = 21
     var color: Color
     var spurColor: Color
+    @Environment(\.colorScheme) private var systemScheme
 
     var body: some View {
-        let glyphW = fontSize * 0.76
-        let glyphH = fontSize * 1.05
-        HStack(alignment: .firstTextBaseline, spacing: 0.5) {
-            Text("kon")
-                .font(.system(size: fontSize * 0.86, weight: .heavy))
-                .tracking(0.6)
-                .foregroundColor(color)
+        let isDarkAsset = systemScheme == .dark || isLightTextColor(color)
+        let assetName = isDarkAsset ? "KonvoxWordmarkDark" : "KonvoxWordmarkLight"
+        let height = fontSize * 1.16
+        let width = height * (991.0 / 202.0)
 
-            Text("VO")
-                .font(.system(size: fontSize * 1.04, weight: .black))
-                .tracking(0.8)
-                .foregroundColor(color)
+        Image(assetName)
+            .resizable()
+            .interpolation(.high)
+            .scaledToFit()
+            .frame(width: width, height: height)
+    }
 
-            Canvas { ctx, sz in
-                let w = sz.width
-                let h = sz.height
-                let strokeMain = w * 0.20
-                let strokeSpur = w * 0.19
-
-                var armL = Path()
-                armL.move(to: CGPoint(x: w * 0.10, y: h * 0.22))
-                armL.addLine(to: CGPoint(x: w * 0.49, y: h * 0.64))
-                ctx.stroke(armL, with: .color(color), style: StrokeStyle(lineWidth: strokeMain, lineCap: .butt))
-
-                var diagY = Path()
-                diagY.move(to: CGPoint(x: w * 0.88, y: h * 0.22))
-                diagY.addLine(to: CGPoint(x: w * 0.20, y: h * 0.96))
-                ctx.stroke(diagY, with: .color(color), style: StrokeStyle(lineWidth: strokeMain, lineCap: .butt))
-
-                var spurR = Path()
-                spurR.move(to: CGPoint(x: w * 0.64, y: h * 0.68))
-                spurR.addLine(to: CGPoint(x: w * 0.88, y: h * 0.84))
-                ctx.stroke(spurR, with: .color(spurColor), style: StrokeStyle(lineWidth: strokeSpur, lineCap: .butt))
-            }
-            .frame(width: glyphW, height: glyphH)
-            .offset(y: fontSize * 0.12)
-        }
+    private func isLightTextColor(_ c: Color) -> Bool {
+        let ui = UIColor(c)
+        var r: CGFloat = 0; var g: CGFloat = 0; var b: CGFloat = 0; var a: CGFloat = 0
+        ui.getRed(&r, green: &g, blue: &b, alpha: &a)
+        let lum = 0.299 * r + 0.587 * g + 0.114 * b
+        return lum > 0.5
     }
 }
 

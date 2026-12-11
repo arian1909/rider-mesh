@@ -111,7 +111,7 @@ fun ActiveRideScreen(
     onSendQuickAlert: (QuickAlertType) -> Unit,
     onDismissAlertBanner: () -> Unit,
     onDismissActionNotice: () -> Unit,
-    onDropWaypoint: (WaypointCategory) -> Unit,
+    @Suppress("UNUSED_PARAMETER") onDropWaypoint: (WaypointCategory) -> Unit,
     onSendRiderStatus: (RiderStatusType) -> Unit,
     onTriggerManualSos: () -> Unit,
     onCancelCrashCountdown: () -> Unit,
@@ -177,16 +177,16 @@ fun ActiveRideScreen(
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        KonvoxBrandMark(size = 42.dp)
-                        Spacer(Modifier.width(12.dp))
+                        KonvoxBrandMark(size = 40.dp)
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = state.activeConvoy?.convoyName ?: "KONVOX",
                                 color = p.textPrimary,
                                 fontWeight = FontWeight.ExtraBold,
-                                fontSize = 17.sp,
+                                fontSize = 16.5.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -198,57 +198,72 @@ fun ActiveRideScreen(
                                 text = "${strings.codePrefix} ${state.activeConvoy?.convoyId ?: "-"} • $pinText",
                                 color = p.accentSilver,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
+                                fontSize = 11.5.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Spacer(Modifier.width(4.dp))
 
-                        Surface(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { onToggleLanguage() },
-                            color = p.cardElevated,
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, p.cardBorder)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = language.shortLabel,
-                                color = p.textPrimary,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 11.5.sp,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp)
-                            )
-                        }
-                        Spacer(Modifier.width(4.dp))
-
-                        IconButton(
-                            onClick = onCycleThemeMode,
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(p.cardElevated)
-                        ) {
-                            val themeIcon = when (themeMode) {
-                                AppThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
-                                AppThemeMode.LIGHT -> Icons.Rounded.LightMode
-                                AppThemeMode.DARK -> Icons.Rounded.DarkMode
+                            Surface(
+                                modifier = Modifier
+                                    .height(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onToggleLanguage() },
+                                color = p.cardElevated,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, p.cardBorder)
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = language.shortLabel,
+                                        color = p.textPrimary,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 11.5.sp,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
                             }
-                            Icon(themeIcon, contentDescription = null, tint = p.accentSilver, modifier = Modifier.size(18.dp))
-                        }
-                        Spacer(Modifier.width(4.dp))
 
-                        IconButton(
-                            onClick = { showQrModal = true },
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(p.silverSoftBg)
-                        ) {
-                            Icon(Icons.Rounded.QrCode2, contentDescription = strings.inviteQrTitle, tint = p.textPrimary, modifier = Modifier.size(19.dp))
+                            Surface(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onCycleThemeMode() },
+                                color = p.cardElevated,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, p.cardBorder)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    val themeIcon = when (themeMode) {
+                                        AppThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
+                                        AppThemeMode.LIGHT -> Icons.Rounded.LightMode
+                                        AppThemeMode.DARK -> Icons.Rounded.DarkMode
+                                    }
+                                    Icon(themeIcon, contentDescription = null, tint = p.accentSilver, modifier = Modifier.size(18.dp))
+                                }
+                            }
+
+                            Surface(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { showQrModal = true },
+                                color = p.silverSoftBg,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, p.cardBorder)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Rounded.QrCode2, contentDescription = strings.inviteQrTitle, tint = p.textPrimary, modifier = Modifier.size(18.dp))
+                                }
+                            }
                         }
                     }
 
@@ -982,22 +997,94 @@ fun ActiveRideScreen(
                 }
             }
 
-            // 7. Compact Activity Log
+            // 7. Optimized Tactical Activity Log Card
             if (state.recentEvents.isNotEmpty()) {
-                Surface(
-                    color = p.cardSurface,
-                    shape = RoundedCornerShape(16.dp),
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = p.cardSurface),
+                    shape = RoundedCornerShape(20.dp),
                     border = BorderStroke(1.dp, p.cardBorder)
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(13.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(strings.meshActivityLogTitle, color = p.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        state.recentEvents.take(3).forEach { ev ->
-                            Text(text = ev, color = p.textPrimary, fontSize = 12.sp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                KonvoxVectorIcon(KonvoxIconKind.MESH_NODES, p.accentSilver, 15.dp)
+                                Text(
+                                    text = strings.meshActivityLogTitle,
+                                    color = p.textPrimary,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                            Surface(
+                                color = p.silverSoftBg,
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text(
+                                    text = "${state.recentEvents.size}",
+                                    color = p.accentSilver,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+
+                        state.recentEvents.take(4).forEach { rawEvent ->
+                            val parsed = parseActivityLogEntry(rawEvent)
+                            val tint = when (parsed.level) {
+                                "LIVE" -> p.liveTactical
+                                "DANGER" -> p.dangerTactical
+                                "AMBER" -> p.amberTactical
+                                else -> p.accentSilver
+                            }
+                            Surface(
+                                color = p.cardElevated,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, p.cardBorder.copy(alpha = 0.7f))
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 11.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(9.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(tint.copy(alpha = 0.16f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        KonvoxVectorIcon(parsed.iconKind, tint, 14.dp)
+                                    }
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                        Text(
+                                            text = parsed.tagLabel,
+                                            color = tint,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.ExtraBold
+                                        )
+                                        Text(
+                                            text = parsed.message,
+                                            color = p.textPrimary,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1414,5 +1501,33 @@ private fun QuickAlertTile(
                 overflow = TextOverflow.Ellipsis
             )
         }
+    }
+}
+
+private data class ParsedActivityLog(
+    val tagLabel: String,
+    val message: String,
+    val iconKind: KonvoxIconKind,
+    val level: String
+)
+
+private fun parseActivityLogEntry(raw: String): ParsedActivityLog {
+    val trimmed = raw.trim()
+    val closeBracket = if (trimmed.startsWith("[")) trimmed.indexOf(']') else -1
+    val tag = if (closeBracket > 1) trimmed.substring(1, closeBracket).uppercase() else "INFO"
+    val body = if (closeBracket > 1 && closeBracket + 1 < trimmed.length) {
+        trimmed.substring(closeBracket + 1).trim()
+    } else {
+        trimmed
+    }
+    return when (tag) {
+        "LIVE" -> ParsedActivityLog("LIVE", body, KonvoxIconKind.MESH_NODES, "LIVE")
+        "JOIN", "SYNC" -> ParsedActivityLog("MESH", body, KonvoxIconKind.MESH_NODES, "LIVE")
+        "ALERT", "WARN" -> ParsedActivityLog("SINYAL", body, KonvoxIconKind.HAZARD_TRIANGLE, "AMBER")
+        "SOS" -> ParsedActivityLog("SOS", body, KonvoxIconKind.SOS_SHIELD, "DANGER")
+        "STATUS" -> ParsedActivityLog("STATUS", body, KonvoxIconKind.TRAFFIC_SIGNAL, "INFO")
+        "PIN", "GPS" -> ParsedActivityLog("LOKASI", body, KonvoxIconKind.TACTICAL_MAP, "INFO")
+        "WAIT" -> ParsedActivityLog("JARAK", body, KonvoxIconKind.WAIT_CLOCK, "AMBER")
+        else -> ParsedActivityLog(tag, body, KonvoxIconKind.MESH_NODES, "INFO")
     }
 }

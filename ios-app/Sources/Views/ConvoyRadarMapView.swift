@@ -212,33 +212,6 @@ struct ConvoyRadarMapView: View {
             .cornerRadius(20)
             .overlay(RoundedRectangle(cornerRadius: 20).stroke(palette.cardBorder, lineWidth: 1))
 
-            // Hazard & Regroup Drop Pins
-            VStack(alignment: .leading, spacing: 10) {
-                Text(s.hazardDropTitle)
-                    .font(.caption.bold())
-                    .foregroundColor(palette.textSecondary)
-                HStack(spacing: 8) {
-                    tacticalPinButton(kind: .hazardTriangle, label: s.hazardPotholeLabel, accent: palette.amberTactical) {
-                        viewModel.dropWaypoint(.pothole)
-                    }
-                    tacticalPinButton(kind: .hazardTriangle, label: s.hazardGravelLabel, accent: palette.amberTactical) {
-                        viewModel.dropWaypoint(.slipperyGravel)
-                    }
-                }
-                HStack(spacing: 8) {
-                    tacticalPinButton(kind: .pullOver, label: s.hazardClosedLabel, accent: palette.dangerTactical) {
-                        viewModel.dropWaypoint(.roadClosed)
-                    }
-                    tacticalPinButton(kind: .regroupFlag, label: s.setRegroupHereBtn, accent: palette.accentPrimary) {
-                        viewModel.dropWaypoint(.regroupPoint)
-                    }
-                }
-            }
-            .padding(14)
-            .background(palette.cardSurface)
-            .cornerRadius(20)
-            .overlay(RoundedRectangle(cornerRadius: 20).stroke(palette.cardBorder, lineWidth: 1))
-
             // 1-Tap Status Beacon & Manual SOS
             VStack(alignment: .leading, spacing: 10) {
                 Text(s.riderStatusSectionTitle)

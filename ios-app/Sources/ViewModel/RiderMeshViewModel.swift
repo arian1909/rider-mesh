@@ -77,6 +77,8 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
     private var pendingPkceVerifier: String?
     private var heartbeatTimer: Timer?
     private var noticeWorkItem: DispatchWorkItem?
+    private var lastOutgoingActionKey: String = ""
+    private var lastOutgoingActionMs: Int64 = 0
     private var sweepTickCount = 0
     private var cancellables = Set<AnyCancellable>()
 
@@ -298,12 +300,7 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
                     timestampEpochSec: Int64(Date().timeIntervalSince1970),
                     medicalTag: self.medicalSosTag
                 )
-                DispatchQueue.global().async {
-                    for _ in 0..<3 {
-                        self.meshRouter.originateSosAlert(ev)
-                        Thread.sleep(forTimeInterval: 0.25)
-                    }
-                }
+                self.meshRouter.originateSosAlert(ev)
                 DispatchQueue.main.async {
                     self.appendEventLog("[SOS] \(self.riderName)")
                 }
@@ -373,10 +370,26 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
     // MARK: - Auth & Registration
     func startGoogleSsoSignIn() {
         authErrorMessage = nil
-        if googleProviderEnabled == false {
-            authErrorMessage = strings.authGoogleDisabledNote
+        if googleProviderEnabled == true {
+            launchGooglePkceSession()
             return
         }
+        isAuthBusy = true
+        Task {
+            let enabled = await SupabaseAuthClient.isGoogleProviderEnabled()
+            await MainActor.run {
+                self.googleProviderEnabled = enabled
+                self.isAuthBusy = false
+                if enabled {
+                    self.launchGooglePkceSession()
+                } else {
+                    self.authErrorMessage = self.strings.authGoogleDisabledNote
+                }
+            }
+        }
+    }
+
+    private func launchGooglePkceSession() {
         let verifier = SupabaseAuthClient.generateCodeVerifier()
         pendingPkceVerifier = verifier
         let challenge = SupabaseAuthClient.computeS256Challenge(verifier)
@@ -787,17 +800,25 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
         sendImmediateHeartbeat()
     }
 
-    func sendQuickAlert(_ alert: QuickAlertType) {
-        meshRouter.originateQuickAlert(alert)
-        if alert == .hazardAhead && localGpsFix != nil {
-            dropWaypointInternal(.pothole, speakConfirmation: false)
+    private func isDuplicateTap(_ actionKey: String) -> Bool {
+        let now = OpusCodecEngine.currentTimeMs()
+        if actionKey == lastOutgoingActionKey && (now - lastOutgoingActionMs) < 1_500 {
+            return true
         }
+        lastOutgoingActionKey = actionKey
+        lastOutgoingActionMs = now
+        return false
+    }
+
+    func sendQuickAlert(_ alert: QuickAlertType) {
+        if isDuplicateTap("alert:\(alert.rawValue)") { return }
+        meshRouter.originateQuickAlert(alert)
         let label = alert.buttonLabel(strings)
         showActionNotice(
             ActionNoticeBanner(
                 id: OpusCodecEngine.currentTimeMs(),
                 title: strings.noticeSentTitle(label),
-                subtitle: (alert == .hazardAhead && localGpsFix == nil) ? strings.noticeGpsPendingSub : "",
+                subtitle: "",
                 iconKind: alert.iconKind,
                 tone: alert == .hazardAhead ? .danger : .amber
             )
@@ -857,6 +878,7 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
     }
 
     func sendRiderStatus(_ status: RiderStatusType) {
+        if isDuplicateTap("status:\(status.rawValue)") { return }
         meshRouter.originateRiderStatus(
             status,
             senderName: riderName,

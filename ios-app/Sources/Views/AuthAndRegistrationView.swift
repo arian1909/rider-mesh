@@ -172,31 +172,29 @@ struct AuthAndRegistrationView: View {
                     .foregroundColor(palette.textSecondary)
                 }
             } else {
-                if viewModel.googleProviderEnabled == true {
-                    Button {
-                        viewModel.startGoogleSsoSignIn()
-                    } label: {
-                        HStack(spacing: 10) {
-                            KonvoxVectorIcon(kind: .googleG, tint: palette.textPrimary, size: 18)
-                            Text(s.authGoogleSsoBtn)
-                                .font(.subheadline.bold())
-                                .foregroundColor(palette.textPrimary)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 50)
-                        .background(palette.cardElevated)
-                        .cornerRadius(14)
-                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(palette.accentSilver, lineWidth: 1.2))
+                Button {
+                    viewModel.startGoogleSsoSignIn()
+                } label: {
+                    HStack(spacing: 10) {
+                        KonvoxVectorIcon(kind: .googleG, tint: palette.textPrimary, size: 18)
+                        Text(s.authGoogleSsoBtn)
+                            .font(.subheadline.bold())
+                            .foregroundColor(palette.textPrimary)
                     }
-                    .disabled(viewModel.isAuthBusy)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 50)
+                    .background(palette.cardElevated)
+                    .cornerRadius(14)
+                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(palette.accentSilver, lineWidth: 1.2))
+                }
+                .disabled(viewModel.isAuthBusy)
 
-                    HStack {
-                        Rectangle().fill(palette.cardBorder).frame(height: 1)
-                        Text(s.authOrEmailDivider)
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundColor(palette.textSecondary)
-                        Rectangle().fill(palette.cardBorder).frame(height: 1)
-                    }
+                HStack {
+                    Rectangle().fill(palette.cardBorder).frame(height: 1)
+                    Text(s.authOrEmailDivider)
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundColor(palette.textSecondary)
+                    Rectangle().fill(palette.cardBorder).frame(height: 1)
                 }
 
                 HStack(spacing: 4) {

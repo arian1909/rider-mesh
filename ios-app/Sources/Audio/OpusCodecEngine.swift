@@ -93,7 +93,9 @@ final class OpusCodecEngine {
         if stream.queue.contains(where: { $0.seqNum == seqNum }) { return }
         stream.queue.append(QueuedFrame(seqNum: seqNum, opusBytes: opusPayload))
         if stream.queue.count > 1 {
-            stream.queue.sort { $0.seqNum < $1.seqNum }
+            stream.queue.sort { a, b in
+                Int(Int16(truncatingIfNeeded: a.seqNum &- b.seqNum)) < 0
+            }
         }
         while stream.queue.count > Self.maxJitterFrames {
             stream.queue.removeFirst()
@@ -156,8 +158,11 @@ final class OpusCodecEngine {
             }
 
             if contributed {
+                let plcScale: Float = stream.consecutivePlcFrames > 0
+                    ? (stream.consecutivePlcFrames == 1 ? 0.85 : 0.65)
+                    : 1.0
                 for i in 0..<Self.frameSamples {
-                    mixFloat[i] += Float(stream.decodeScratch[i]) / 32768.0
+                    mixFloat[i] += (Float(stream.decodeScratch[i]) / 32768.0) * plcScale
                 }
                 activeSpeakers += 1
             }

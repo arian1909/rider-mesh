@@ -142,4 +142,56 @@ class MeshRouterTest {
         assertEquals(PeerConnectionState.DIRECT_1_HOP, peerEAtFront.connectionState)
         assertTrue(peerEAtFront.hopCount == 1)
     }
+
+    @Test
+    fun controlAlertsAreNotEvictedByOpusVoiceFloodAndDeliverOnce() {
+        val alerts = mutableListOf<QuickAlertType>()
+        val router = MeshRouter(
+            rawLocalNodeId = "aaaa1111",
+            sendToDirectEndpoints = { _, _ -> },
+            onQuickAlertReceived = { _, _, alert -> alerts += alert }
+        )
+        router.onDirectEndpointConnected("ep_b", "bbbb2222", "Budi", 1_000L)
+
+        // 1. Send quick alert seq=1
+        val alertSeq1 = MeshPacket(
+            type = MeshPacket.TYPE_QUICK_ALERT,
+            originNodeId = "bbbb2222",
+            seqNum = 1,
+            hopCount = 1,
+            remainingTtl = 5,
+            payload = byteArrayOf(QuickAlertType.WAIT_FOR_ME.code)
+        ).encode()
+        router.onPacketReceived("ep_b", alertSeq1, 1_100L)
+        assertEquals(1, alerts.size)
+
+        // 2. Flood 500 Opus voice frames (previously evicted seq=1 from shared 320-slot ring!)
+        for (audioSeq in 1..500) {
+            val audioPkt = MeshPacket(
+                type = MeshPacket.TYPE_AUDIO_OPUS,
+                originNodeId = "bbbb2222",
+                seqNum = audioSeq,
+                hopCount = 1,
+                remainingTtl = 3,
+                payload = byteArrayOf(1, 2, 3)
+            ).encode()
+            router.onPacketReceived("ep_b", audioPkt, 1_100L + audioSeq * 20L)
+        }
+
+        // 3. Re-deliver same alert seq=1 via relay AFTER >10s -> MUST still be deduplicated!
+        router.onPacketReceived(MeshRouter.INTERNET_RELAY_ENDPOINT_ID, alertSeq1, 12_000L)
+        assertEquals(1, alerts.size)
+
+        // 4. Re-originated identical alert within 4s cooldown even with new seq=2 -> MUST still deliver 1x!
+        val alertSeq2 = MeshPacket(
+            type = MeshPacket.TYPE_QUICK_ALERT,
+            originNodeId = "bbbb2222",
+            seqNum = 2,
+            hopCount = 1,
+            remainingTtl = 5,
+            payload = byteArrayOf(QuickAlertType.WAIT_FOR_ME.code)
+        ).encode()
+        router.onPacketReceived("ep_b", alertSeq2, 1_500L)
+        assertEquals(1, alerts.size)
+    }
 }

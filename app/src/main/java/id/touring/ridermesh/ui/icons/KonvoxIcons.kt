@@ -77,72 +77,26 @@ fun KonvoxBrandMark(
 }
 
 /**
- * Mixed-case konVO + custom vector y/x diagonal-descender ambigram (reads both konVOx and konVOy).
+ * Exact cropped konVOx wordmark artwork with transparent background, switching cleanly for Dark/Light surfaces.
  */
 @Composable
 fun KonvoxWordmark(
     fontSize: TextUnit = 21.sp,
-    color: Color = LocalRiderPalette.current.textPrimary,
-    spurColor: Color = LocalRiderPalette.current.accentSilver,
+    @Suppress("UNUSED_PARAMETER") color: Color = LocalRiderPalette.current.textPrimary,
+    @Suppress("UNUSED_PARAMETER") spurColor: Color = LocalRiderPalette.current.accentSilver,
     modifier: Modifier = Modifier
 ) {
-    val glyphW = (fontSize.value * 0.76f).dp
-    val glyphH = (fontSize.value * 1.05f).dp
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.Bottom
-    ) {
-        Text(
-            text = "kon",
-            color = color,
-            fontSize = (fontSize.value * 0.86f).sp,
-            fontWeight = FontWeight.ExtraBold,
-            letterSpacing = 0.6.sp
-        )
-        Text(
-            text = "VO",
-            color = color,
-            fontSize = (fontSize.value * 1.04f).sp,
-            fontWeight = FontWeight.Black,
-            letterSpacing = 0.8.sp
-        )
-        Spacer(Modifier.width(0.5.dp))
-        Canvas(
-            modifier = Modifier
-                .size(width = glyphW, height = glyphH)
-                .offset(y = (fontSize.value * 0.10f).dp)
-        ) {
-            val w = size.width
-            val h = size.height
-            val strokeMain = w * 0.20f
-            val strokeSpur = w * 0.19f
+    val p = LocalRiderPalette.current
+    val drawableId = if (p.isDark) R.drawable.konvox_wordmark_dark else R.drawable.konvox_wordmark_light
+    val wordmarkHeight = (fontSize.value * 1.16f).dp
+    val wordmarkWidth = (wordmarkHeight.value * (991f / 202f)).dp
 
-            // Upper-left arm forming lowercase y/x intersection
-            drawLine(
-                color = color,
-                start = Offset(w * 0.10f, h * 0.22f),
-                end = Offset(w * 0.49f, h * 0.64f),
-                strokeWidth = strokeMain,
-                cap = StrokeCap.Butt
-            )
-            // Long diagonal y descender tail (reads konVOy)
-            drawLine(
-                color = color,
-                start = Offset(w * 0.88f, h * 0.22f),
-                end = Offset(w * 0.20f, h * 0.96f),
-                strokeWidth = strokeMain,
-                cap = StrokeCap.Butt
-            )
-            // Precision-gapped gunmetal lower-right spur (completes konVOx)
-            drawLine(
-                color = spurColor,
-                start = Offset(w * 0.64f, h * 0.68f),
-                end = Offset(w * 0.88f, h * 0.84f),
-                strokeWidth = strokeSpur,
-                cap = StrokeCap.Butt
-            )
-        }
-    }
+    Image(
+        painter = painterResource(id = drawableId),
+        contentDescription = "konVOx",
+        contentScale = ContentScale.Fit,
+        modifier = modifier.size(width = wordmarkWidth, height = wordmarkHeight)
+    )
 }
 
 @Composable

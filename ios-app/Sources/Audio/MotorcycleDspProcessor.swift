@@ -1,14 +1,15 @@
 import Foundation
 
-/// Unified Automatic Motorcycle Wind & Engine Noise Reduction DSP Processor (16 kHz, 20 ms = 320 samples).
-/// Matches the Android DSP behavior identically so both camps experience clean, wind-free 2-way audio.
+/// Enhanced Automatic Motorcycle Wind & Engine Noise Reduction DSP Processor (16 kHz, 20 ms = 320 samples).
+/// Matches the Android DSP behavior identically so both camps experience clean, crisp 2-way audio.
 final class MotorcycleDspProcessor {
     static let sampleRate = 16000
     static let frameSamples = 320
-    private static let autoHighPassHz: Float = 295.0
-    private static let autoLowPassHz: Float = 3550.0
-    private static let autoVadRatio: Float = 2.55
-    private static let autoMinRmsGate: Float = 0.012
+    private static let autoHighPassHz: Float = 235.0
+    private static let presenceEqHz: Float = 1650.0
+    private static let autoLowPassHz: Float = 5200.0
+    private static let autoVadRatio: Float = 2.35
+    private static let autoMinRmsGate: Float = 0.011
     private static let preRollFrames = 3 // 60 ms pre-roll
     private static let hangoverFrames = 15 // 300 ms tail
 
@@ -21,6 +22,7 @@ final class MotorcycleDspProcessor {
     private let lock = NSLock()
     private let hpfStage1 = BiquadFilter.highPass(sampleRate: sampleRate, cutoffHz: autoHighPassHz, q: 0.5412)
     private let hpfStage2 = BiquadFilter.highPass(sampleRate: sampleRate, cutoffHz: autoHighPassHz, q: 1.3065)
+    private let presenceEq = BiquadFilter.peakingEq(sampleRate: sampleRate, centerHz: presenceEqHz, q: 1.15, gainDb: 3.5)
     private let lpfStage = BiquadFilter.lowPass(sampleRate: sampleRate, cutoffHz: autoLowPassHz)
 
     private var workFloat = [Float](repeating: 0, count: frameSamples)
@@ -28,23 +30,26 @@ final class MotorcycleDspProcessor {
     private var preRollWriteIdx = 0
     private var preRollCount = 0
 
-    private var adaptiveNoiseFloor: Float = 0.009
+    private var adaptiveNoiseFloor: Float = 0.008
     private var speechHangoverRemaining = 0
     private var wasTransmitting = false
-    private var currentAgcGain: Float = 1.35
+    private var currentAgcGain: Float = 1.30
+    private var smoothedSuppressionGain: Float = 1.0
 
     func reset() {
         lock.lock()
         defer { lock.unlock() }
         hpfStage1.reset()
         hpfStage2.reset()
+        presenceEq.reset()
         lpfStage.reset()
         preRollWriteIdx = 0
         preRollCount = 0
-        adaptiveNoiseFloor = 0.009
+        adaptiveNoiseFloor = 0.008
         speechHangoverRemaining = 0
         wasTransmitting = false
-        currentAgcGain = 1.35
+        currentAgcGain = 1.30
+        smoothedSuppressionGain = 1.0
     }
 
     func processCaptureFrame(_ rawPcm320: [Int16]) -> ProcessedFrames {
@@ -57,6 +62,7 @@ final class MotorcycleDspProcessor {
         }
         hpfStage1.processBufferInPlace(&workFloat)
         hpfStage2.processBufferInPlace(&workFloat)
+        presenceEq.processBufferInPlace(&workFloat)
         lpfStage.processBufferInPlace(&workFloat)
 
         var sumSq: Float = 0
@@ -78,25 +84,34 @@ final class MotorcycleDspProcessor {
         let rms = sqrtf(sumSq / Float(Self.frameSamples))
         let zcrRatio = Float(zeroCrossings) / Float(Self.frameSamples)
 
-        let speechPlausibleZcr = zcrRatio >= 0.015 && zcrRatio <= 0.48
+        let speechPlausibleZcr = zcrRatio >= 0.014 && zcrRatio <= 0.48
         let dynamicThreshold = max(Self.autoMinRmsGate, adaptiveNoiseFloor * Self.autoVadRatio)
-        let rawTrigger = rms >= dynamicThreshold && speechPlausibleZcr && peak > Self.autoMinRmsGate * 1.6
+        let rawTrigger = rms >= dynamicThreshold && speechPlausibleZcr && peak > Self.autoMinRmsGate * 1.55
 
         if !rawTrigger && speechHangoverRemaining == 0 {
-            let alpha: Float = rms < adaptiveNoiseFloor ? 0.12 : 0.02
-            adaptiveNoiseFloor = min(0.065, max(0.003, (1.0 - alpha) * adaptiveNoiseFloor + alpha * rms))
+            let alpha: Float = rms < adaptiveNoiseFloor ? 0.14 : 0.025
+            adaptiveNoiseFloor = min(0.065, max(0.0025, (1.0 - alpha) * adaptiveNoiseFloor + alpha * rms))
         }
 
-        let targetRms: Float = 0.16
+        let snr = rms / max(adaptiveNoiseFloor, 0.002)
+        let targetSuppression: Float = rawTrigger
+            ? min(1.0, max(0.68, (snr - 0.65) / max(snr, 0.1)))
+            : min(0.82, max(0.20, (snr - 1.15) / max(snr, 0.1)))
+        let suppAlpha: Float = targetSuppression > smoothedSuppressionGain ? 0.45 : 0.22
+        smoothedSuppressionGain = (1.0 - suppAlpha) * smoothedSuppressionGain + suppAlpha * targetSuppression
+
+        let targetRms: Float = 0.17
+        let maxAgcGain: Float = adaptiveNoiseFloor > 0.025 ? 2.25 : 2.85
         if rawTrigger && rms > 0.01 {
-            let desiredGain = min(3.2, max(0.85, targetRms / rms))
-            currentAgcGain = 0.85 * currentAgcGain + 0.15 * desiredGain
+            let desiredGain = min(maxAgcGain, max(0.85, targetRms / rms))
+            currentAgcGain = 0.84 * currentAgcGain + 0.16 * desiredGain
         }
 
+        let effectiveGain = currentAgcGain * smoothedSuppressionGain
         var cleanedPcm = [Int16](repeating: 0, count: Self.frameSamples)
         for i in 0..<Self.frameSamples {
-            let boosted = workFloat[i] * currentAgcGain
-            let limited = tanhf(boosted * 1.15) / 1.05
+            let boosted = workFloat[i] * effectiveGain
+            let limited = tanhf(boosted * 1.12) / 1.04
             let scaled = Int(limited * 32767.0)
             cleanedPcm[i] = Int16(min(32767, max(-32768, scaled)))
         }

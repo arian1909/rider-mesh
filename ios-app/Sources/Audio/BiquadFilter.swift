@@ -78,4 +78,27 @@ final class BiquadFilter {
             a2: a2Raw / a0
         )
     }
+
+    static func peakingEq(sampleRate: Int, centerHz: Float, q: Float, gainDb: Float) -> BiquadFilter {
+        let a = powf(10.0, gainDb / 40.0)
+        let w0 = Float(2.0 * Double.pi * Double(centerHz) / Double(sampleRate))
+        let cosW0 = cosf(w0)
+        let sinW0 = sinf(w0)
+        let alpha = sinW0 / (2.0 * q)
+
+        let b0Raw = 1.0 + alpha * a
+        let b1Raw = -2.0 * cosW0
+        let b2Raw = 1.0 - alpha * a
+        let a0 = 1.0 + alpha / a
+        let a1Raw = -2.0 * cosW0
+        let a2Raw = 1.0 - alpha / a
+
+        return BiquadFilter(
+            b0: b0Raw / a0,
+            b1: b1Raw / a0,
+            b2: b2Raw / a0,
+            a1: a1Raw / a0,
+            a2: a2Raw / a0
+        )
+    }
 }

@@ -2,12 +2,13 @@ package id.touring.ridermesh.audio
 
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Zero-allocation 2nd-order Butterworth IIR Biquad filter (Direct Form II Transposed)
- * used in cascade to eliminate helmet wind buffeting (<240-345 Hz) and high hiss (>3500 Hz).
+ * Zero-allocation 2nd-order Butterworth / RBJ IIR Biquad filter (Direct Form II Transposed)
+ * used in cascade to eliminate helmet wind buffeting (<235 Hz), shape vocal clarity, and cut hiss (>5200 Hz).
  */
 class BiquadFilter private constructor(
     private val b0: Float,
@@ -74,6 +75,29 @@ class BiquadFilter private constructor(
             val a0 = 1.0f + alpha
             val a1Raw = -2.0f * cosW0
             val a2Raw = 1.0f - alpha
+
+            return BiquadFilter(
+                b0 = b0Raw / a0,
+                b1 = b1Raw / a0,
+                b2 = b2Raw / a0,
+                a1 = a1Raw / a0,
+                a2 = a2Raw / a0
+            )
+        }
+
+        fun peakingEq(sampleRate: Int, centerHz: Float, q: Float, gainDb: Float): BiquadFilter {
+            val a = 10.0.pow(gainDb / 40.0).toFloat()
+            val w0 = (2.0 * PI * centerHz / sampleRate).toFloat()
+            val cosW0 = cos(w0)
+            val sinW0 = sin(w0)
+            val alpha = sinW0 / (2.0f * q)
+
+            val b0Raw = 1.0f + alpha * a
+            val b1Raw = -2.0f * cosW0
+            val b2Raw = 1.0f - alpha * a
+            val a0 = 1.0f + alpha / a
+            val a1Raw = -2.0f * cosW0
+            val a2Raw = 1.0f - alpha / a
 
             return BiquadFilter(
                 b0 = b0Raw / a0,
