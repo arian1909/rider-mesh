@@ -5,6 +5,7 @@ struct ConvoyConfig: Codable, Equatable, Hashable {
     let convoyId: String
     let convoyName: String
     let pinCode: String
+    var isCreator: Bool = false
 
     var isPinProtected: Bool {
         !pinCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -197,6 +198,7 @@ struct RiderPeer: Identifiable, Equatable {
     var lastGpsUpdateMs: Int64 = 0
     var isLastSeenPinFrozen: Bool = false
     var latestStatus: RiderStatusType? = nil
+    var isRoadCaptain: Bool = false
 }
 
 enum QuickAlertType: UInt8, CaseIterable, Identifiable {

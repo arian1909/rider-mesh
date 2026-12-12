@@ -8,7 +8,8 @@ import java.util.Locale
 data class ConvoyConfig(
     val convoyId: String,
     val convoyName: String,
-    val pinCode: String
+    val pinCode: String,
+    val isCreator: Boolean = false
 ) {
     val isPinProtected: Boolean get() = pinCode.isNotBlank()
     val pinVerifier: String get() = computePinVerifier(convoyId, pinCode)
@@ -178,7 +179,8 @@ data class RiderPeer(
     val altitudeMeters: Int = 0,
     val lastGpsUpdateMs: Long = 0L,
     val isLastSeenPinFrozen: Boolean = false,
-    val latestStatus: RiderStatusType? = null
+    val latestStatus: RiderStatusType? = null,
+    val isRoadCaptain: Boolean = false
 )
 
 enum class QuickAlertType(

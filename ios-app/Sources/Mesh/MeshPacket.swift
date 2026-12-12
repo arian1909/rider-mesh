@@ -45,6 +45,7 @@ struct MeshPacket: Equatable {
         let batteryPercent: Int
         let isMuted: Bool
         let audioGear: String
+        var isRoadCaptain: Bool = false
     }
 
     struct BridgeHelloInfo: Equatable {
@@ -132,26 +133,30 @@ struct MeshPacket: Equatable {
         bikeLabel: String,
         batteryPercent: Int,
         isMuted: Bool,
-        audioGear: String
+        audioGear: String,
+        isRoadCaptain: Bool = false
     ) -> Data {
         let safeName = String(displayName.replacingOccurrences(of: "|", with: " ").trimmingCharacters(in: .whitespaces).prefix(24))
         let safeBike = String(bikeLabel.replacingOccurrences(of: "|", with: " ").trimmingCharacters(in: .whitespaces).prefix(18))
         let safeGear = String(audioGear.replacingOccurrences(of: "|", with: " ").trimmingCharacters(in: .whitespaces).prefix(14))
         let bat = min(100, max(0, batteryPercent))
         let mutedFlag = isMuted ? "1" : "0"
-        return Data("\(safeName)|\(safeBike)|\(bat)|\(mutedFlag)|\(safeGear)".utf8)
+        let captainFlag = isRoadCaptain ? "1" : "0"
+        return Data("\(safeName)|\(safeBike)|\(bat)|\(mutedFlag)|\(safeGear)|\(captainFlag)".utf8)
     }
 
     static func decodeHeartbeatPayload(_ data: Data) -> HeartbeatInfo? {
         guard let str = String(data: data, encoding: .utf8) else { return nil }
         let parts = str.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
         guard parts.count >= 5 else { return nil }
+        let captain = parts.count > 5 && parts[5] == "1"
         return HeartbeatInfo(
             displayName: parts[0].isEmpty ? "Rider" : parts[0],
             bikeLabel: parts[1],
             batteryPercent: min(100, max(0, Int(parts[2]) ?? 100)),
             isMuted: parts[3] == "1",
-            audioGear: parts[4].isEmpty ? "Audio" : parts[4]
+            audioGear: parts[4].isEmpty ? "Audio" : parts[4],
+            isRoadCaptain: captain
         )
     }
 

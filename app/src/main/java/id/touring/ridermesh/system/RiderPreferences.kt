@@ -169,6 +169,7 @@ class RiderPreferences(context: Context) {
             .putString("last_convoy_id", config.convoyId)
             .putString("last_convoy_name", config.convoyName)
             .putString("last_convoy_pin", config.pinCode)
+            .putBoolean("last_convoy_creator", config.isCreator)
             .apply()
     }
 
@@ -176,6 +177,7 @@ class RiderPreferences(context: Context) {
         val id = prefs.getString("last_convoy_id", null) ?: return null
         val name = prefs.getString("last_convoy_name", "Touring") ?: "Touring"
         val pin = prefs.getString("last_convoy_pin", "") ?: ""
-        return ConvoyConfig(convoyId = id, convoyName = name, pinCode = pin)
+        val isCreator = prefs.getBoolean("last_convoy_creator", false)
+        return ConvoyConfig(convoyId = id, convoyName = name, pinCode = pin, isCreator = isCreator)
     }
 }

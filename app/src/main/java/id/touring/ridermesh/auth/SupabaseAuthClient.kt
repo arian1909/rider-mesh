@@ -49,6 +49,7 @@ object SupabaseAuthClient {
     const val PROJECT_URL = "https://stluftkjamodsbbipwzp.supabase.co"
     const val PUBLISHABLE_KEY = "sb_publishable_zjdc6RoZR-XGhAfliOuHOQ_8a7xPNbN"
     const val REDIRECT_URI = "konvox://auth-callback"
+    const val GOOGLE_WEB_CLIENT_ID = "1045956951576-potio2ce3hvtaqrs4gua9urarkqvn8e5.apps.googleusercontent.com"
 
     private val random = SecureRandom()
 
@@ -62,6 +63,12 @@ object SupabaseAuthClient {
         val digest = MessageDigest.getInstance("SHA-256")
             .digest(verifier.toByteArray(Charsets.US_ASCII))
         return Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
+    }
+
+    fun computeSha256Hex(raw: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(raw.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
     }
 
     fun buildGooglePkceAuthorizeUrl(codeChallenge: String): String {
@@ -160,6 +167,16 @@ object SupabaseAuthClient {
             .put("code_verifier", codeVerifier)
             .toString()
         val resp = httpRequest("POST", "$PROJECT_URL/auth/v1/token?grant_type=pkce", body, null)
+        return parseSessionResponse(resp, fallbackEmail = "", provider = "google")
+    }
+
+    fun signInWithGoogleIdToken(idToken: String, rawNonce: String): AuthActionResult<AuthSession> {
+        val body = JSONObject()
+            .put("provider", "google")
+            .put("id_token", idToken)
+            .put("nonce", rawNonce)
+            .toString()
+        val resp = httpRequest("POST", "$PROJECT_URL/auth/v1/token?grant_type=id_token", body, null)
         return parseSessionResponse(resp, fallbackEmail = "", provider = "google")
     }
 

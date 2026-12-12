@@ -55,6 +55,7 @@ final class MeshRouter {
         var altitudeMeters: Int = 0
         var lastGpsUpdateMs: Int64 = 0
         var latestStatus: RiderStatusType? = nil
+        var isRoadCaptain: Bool = false
 
         var lastSeenMs: Int64 {
             max(lastLocalMeshSeenMs, lastInternetRelaySeenMs)
@@ -186,6 +187,7 @@ final class MeshRouter {
         batteryPercent: Int,
         isMuted: Bool,
         audioGear: String,
+        isRoadCaptain: Bool = false,
         nowMs: Int64 = OpusCodecEngine.currentTimeMs()
     ) {
         lock.lock()
@@ -203,7 +205,8 @@ final class MeshRouter {
                 bikeLabel: bikeLabel,
                 batteryPercent: batteryPercent,
                 isMuted: isMuted,
-                audioGear: audioGear
+                audioGear: audioGear,
+                isRoadCaptain: isRoadCaptain
             )
         )
         _ = markSeen(originNodeId: localNodeId, packetType: hbPacket.type, seqNum: hbPacket.seqNum)
@@ -354,6 +357,7 @@ final class MeshRouter {
                 peer.batteryPercent = hb.batteryPercent
                 peer.isMuted = hb.isMuted
                 peer.audioGear = hb.audioGear
+                peer.isRoadCaptain = hb.isRoadCaptain
             }
 
         case MeshPacket.typePing:
@@ -577,7 +581,8 @@ final class MeshRouter {
             altitudeMeters: rec.altitudeMeters,
             lastGpsUpdateMs: rec.lastGpsUpdateMs,
             isLastSeenPinFrozen: (state == .outOfRangeWaiting && rec.latitude != nil && rec.longitude != nil),
-            latestStatus: rec.latestStatus
+            latestStatus: rec.latestStatus,
+            isRoadCaptain: rec.isRoadCaptain
         )
     }
 

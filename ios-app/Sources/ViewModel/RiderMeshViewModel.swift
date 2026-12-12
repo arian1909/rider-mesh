@@ -317,6 +317,7 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
             onPeerConnected: { [weak self] epId, nodeId, name in
                 self?.meshRouter.onDirectEndpointConnected(endpointId: epId, peerNodeIdRaw: nodeId, initialDisplayName: name)
                 self?.sendImmediateHeartbeat()
+                if let fix = self?.localGpsFix { self?.meshRouter.originateGpsFix(fix) }
             },
             onPeerDisconnected: { [weak self] epId in
                 self?.meshRouter.onDirectEndpointDisconnected(endpointId: epId)
@@ -331,6 +332,7 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
             onPeerConnected: { [weak self] epId, nodeId, name in
                 self?.meshRouter.onDirectEndpointConnected(endpointId: epId, peerNodeIdRaw: nodeId, initialDisplayName: name)
                 self?.sendImmediateHeartbeat()
+                if let fix = self?.localGpsFix { self?.meshRouter.originateGpsFix(fix) }
             },
             onPeerDisconnected: { [weak self] epId in
                 self?.meshRouter.onDirectEndpointDisconnected(endpointId: epId)
@@ -343,7 +345,18 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
         audioController.$activeGear.receive(on: DispatchQueue.main).assign(to: &$audioGear)
         audioController.$localMicLevel.receive(on: DispatchQueue.main).assign(to: &$localMicLevel)
         audioController.$isTransmittingVoice.receive(on: DispatchQueue.main).assign(to: &$isTransmittingVoice)
-        mqttRelay.$isRelayConnected.receive(on: DispatchQueue.main).assign(to: &$isRelayConnected)
+        mqttRelay.$isRelayConnected
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] connected in
+                self?.isRelayConnected = connected
+                if connected {
+                    self?.sendImmediateHeartbeat()
+                    if let fix = self?.localGpsFix {
+                        self?.meshRouter.originateGpsFix(fix)
+                    }
+                }
+            }
+            .store(in: &cancellables)
         locationEngine.$latestFix.receive(on: DispatchQueue.main).assign(to: &$localGpsFix)
         crashMonitor.$countdownUi.receive(on: DispatchQueue.main).assign(to: &$crashCountdown)
 
@@ -731,7 +744,8 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
         let config = ConvoyConfig(
             convoyId: code,
             convoyName: name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? strings.defaultConvoyName : name.trimmingCharacters(in: .whitespacesAndNewlines),
-            pinCode: pin.trimmingCharacters(in: .whitespacesAndNewlines)
+            pinCode: pin.trimmingCharacters(in: .whitespacesAndNewlines),
+            isCreator: true
         )
         startConvoy(config)
     }
@@ -956,17 +970,22 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
             if self.sweepTickCount % 3 == 0 {
                 self.sendImmediateHeartbeat()
             }
+            if self.sweepTickCount % 8 == 0, let fix = self.localGpsFix {
+                self.meshRouter.originateGpsFix(fix)
+            }
         }
     }
 
     private func sendImmediateHeartbeat() {
         let bat = Int(max(1, UIDevice.current.batteryLevel * 100))
+        let isCaptain = activeConvoy?.isCreator == true
         meshRouter.originateHeartbeat(
             displayName: riderName,
             bikeLabel: bikeLabel,
             batteryPercent: UIDevice.current.batteryLevel < 0 ? 100 : bat,
             isMuted: isMicMuted,
-            audioGear: audioGear.shortBadge
+            audioGear: audioGear.shortBadge,
+            isRoadCaptain: isCaptain
         )
     }
 

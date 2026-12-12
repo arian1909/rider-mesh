@@ -100,6 +100,7 @@ private const val LYR_KONVOX_MARKERS = "konvox-markers-layer"
 fun ConvoyRadarMapSection(
     strings: AppStrings,
     riderName: String,
+    isRoadCaptain: Boolean = false,
     localFix: LocalGpsFix?,
     peers: List<RiderPeer>,
     waypoints: List<ConvoyWaypoint>,
@@ -117,6 +118,8 @@ fun ConvoyRadarMapSection(
 ) {
     val p = LocalRiderPalette.current
     var followSelf by remember { mutableStateOf(true) }
+    var fitAllMode by remember { mutableStateOf(false) }
+    var hasAutoFittedPeers by remember { mutableStateOf(false) }
     var focusedPeerId by remember { mutableStateOf<String?>(null) }
     var headingUp by remember { mutableStateOf(false) }
     var expandedMap by remember { mutableStateOf(false) }
@@ -124,6 +127,19 @@ fun ConvoyRadarMapSection(
     var fitAllTick by remember { mutableIntStateOf(0) }
     var manualLat by remember { mutableDoubleStateOf(localFix?.latitude ?: -6.2088) }
     var manualLon by remember { mutableDoubleStateOf(localFix?.longitude ?: 106.8456) }
+
+    val peersWithGps = peers.filter { it.latitude != null && it.longitude != null }
+    LaunchedEffect(peersWithGps.size) {
+        if (peersWithGps.isNotEmpty() && !hasAutoFittedPeers) {
+            hasAutoFittedPeers = true
+            fitAllMode = true
+            followSelf = false
+            focusedPeerId = null
+            fitAllTick++
+        } else if (peersWithGps.isNotEmpty() && fitAllMode) {
+            fitAllTick++
+        }
+    }
 
     val focusedPeer = peers.firstOrNull { it.nodeId == focusedPeerId && it.latitude != null && it.longitude != null }
     val centerLat = when {
@@ -153,7 +169,6 @@ fun ConvoyRadarMapSection(
                 modifier = Modifier.padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
-                val peersWithGps = peers.filter { it.latitude != null && it.longitude != null }
                 if (peersWithGps.isNotEmpty()) {
                     Row(
                         modifier = Modifier
@@ -162,12 +177,36 @@ fun ConvoyRadarMapSection(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    focusedPeerId = null
+                                    followSelf = false
+                                    fitAllMode = true
+                                    fitAllTick++
+                                },
+                            color = if (fitAllMode && focusedPeerId == null) p.accentPrimary else p.cardElevated,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, if (fitAllMode && focusedPeerId == null) p.accentPrimary else p.cardBorder)
+                        ) {
+                            Text(
+                                text = "${strings.mapFitAllBtn} (${peersWithGps.size + if (localFix != null) 1 else 0})",
+                                color = if (fitAllMode && focusedPeerId == null) p.heroOnAccent else p.textPrimary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+
                         val selfSelected = focusedPeerId == null && followSelf
                         Surface(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable {
                                     focusedPeerId = null
+                                    fitAllMode = false
                                     followSelf = true
                                     localFix?.let {
                                         manualLat = it.latitude
@@ -178,8 +217,9 @@ fun ConvoyRadarMapSection(
                             shape = RoundedCornerShape(10.dp),
                             border = BorderStroke(1.dp, if (selfSelected) p.accentPrimary else p.cardBorder)
                         ) {
+                            val selfTag = if (isRoadCaptain) "RC • ${strings.focusSelfChip}" else strings.focusSelfChip
                             Text(
-                                text = "${strings.focusSelfChip} • ${(localFix?.speedKmh ?: 0f).roundToInt()} km/j",
+                                text = "$selfTag • ${(localFix?.speedKmh ?: 0f).roundToInt()} km/j",
                                 color = if (selfSelected) p.heroOnAccent else p.textPrimary,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
@@ -193,25 +233,28 @@ fun ConvoyRadarMapSection(
                             val distStr = localFix?.let { fix ->
                                 GeoMath.formatDistance(GeoMath.haversineMeters(fix.latitude, fix.longitude, peer.latitude!!, peer.longitude!!))
                             } ?: "-"
-                            val tint = when (peer.connectionState) {
-                                PeerConnectionState.DIRECT_1_HOP,
-                                PeerConnectionState.RELAYED_MULTI_HOP -> p.liveTactical
-                                PeerConnectionState.INTERNET_RELAY_ONLY -> p.accentSilver
-                                PeerConnectionState.OUT_OF_RANGE_WAITING -> p.amberTactical
+                            val tint = when {
+                                peer.isRoadCaptain -> p.amberTactical
+                                peer.connectionState == PeerConnectionState.DIRECT_1_HOP ||
+                                    peer.connectionState == PeerConnectionState.RELAYED_MULTI_HOP -> p.liveTactical
+                                peer.connectionState == PeerConnectionState.INTERNET_RELAY_ONLY -> p.accentSilver
+                                else -> p.amberTactical
                             }
                             Surface(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(10.dp))
                                     .clickable {
                                         focusedPeerId = peer.nodeId
+                                        fitAllMode = false
                                         followSelf = false
                                     },
                                 color = if (isSelected) tint.copy(alpha = 0.22f) else p.cardElevated,
                                 shape = RoundedCornerShape(10.dp),
                                 border = BorderStroke(1.dp, if (isSelected) tint else p.cardBorder)
                             ) {
+                                val rcPrefix = if (peer.isRoadCaptain) "RC • " else ""
                                 Text(
-                                    text = "${peer.displayName} • $distStr",
+                                    text = "$rcPrefix${peer.displayName} • $distStr",
                                     color = p.textPrimary,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -236,10 +279,11 @@ fun ConvoyRadarMapSection(
                         bearingDeg = activeBearing,
                         headingUp = headingUp,
                         zoomLevel = zoomLevel,
-                        followTarget = followSelf || focusedPeer != null,
+                        followTarget = (followSelf || focusedPeer != null) && !fitAllMode,
                         fitAllTick = fitAllTick,
                         isDark = p.isDark,
                         riderName = riderName,
+                        isRoadCaptain = isRoadCaptain,
                         localFix = localFix,
                         peers = peers,
                         waypoints = waypoints,
@@ -251,6 +295,7 @@ fun ConvoyRadarMapSection(
                         textColor = p.textPrimary,
                         onUserGestureUnfollow = { lat, lon, z ->
                             followSelf = false
+                            fitAllMode = false
                             focusedPeerId = null
                             manualLat = lat
                             manualLon = lon
@@ -329,8 +374,14 @@ fun ConvoyRadarMapSection(
                             .padding(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        SmallMapBtn("+") { zoomLevel = (zoomLevel + 1.0).coerceAtMost(18.5) }
-                        SmallMapBtn("-") { zoomLevel = (zoomLevel - 1.0).coerceAtLeast(5.0) }
+                        SmallMapBtn("+") {
+                            fitAllMode = false
+                            zoomLevel = (zoomLevel + 1.0).coerceAtMost(18.5)
+                        }
+                        SmallMapBtn("-") {
+                            fitAllMode = false
+                            zoomLevel = (zoomLevel - 1.0).coerceAtLeast(5.0)
+                        }
                     }
                 }
 
@@ -342,6 +393,7 @@ fun ConvoyRadarMapSection(
                     OutlinedButton(
                         onClick = {
                             focusedPeerId = null
+                            fitAllMode = false
                             followSelf = true
                             localFix?.let {
                                 manualLat = it.latitude
@@ -350,11 +402,11 @@ fun ConvoyRadarMapSection(
                         },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(11.dp),
-                        border = BorderStroke(1.dp, if (followSelf && focusedPeerId == null) p.liveTactical else p.cardBorder)
+                        border = BorderStroke(1.dp, if (followSelf && focusedPeerId == null && !fitAllMode) p.liveTactical else p.cardBorder)
                     ) {
                         Text(
                             text = strings.mapFollowBtn,
-                            color = if (followSelf && focusedPeerId == null) p.liveTactical else p.textPrimary,
+                            color = if (followSelf && focusedPeerId == null && !fitAllMode) p.liveTactical else p.textPrimary,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1
@@ -364,15 +416,16 @@ fun ConvoyRadarMapSection(
                         onClick = {
                             focusedPeerId = null
                             followSelf = false
+                            fitAllMode = true
                             fitAllTick++
                         },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(11.dp),
-                        border = BorderStroke(1.dp, p.cardBorder)
+                        border = BorderStroke(1.dp, if (fitAllMode) p.liveTactical else p.cardBorder)
                     ) {
                         Text(
                             text = strings.mapFitAllBtn,
-                            color = p.textPrimary,
+                            color = if (fitAllMode) p.liveTactical else p.textPrimary,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1
@@ -489,6 +542,7 @@ private fun MapLibreVectorMapView(
     fitAllTick: Int,
     isDark: Boolean,
     riderName: String,
+    isRoadCaptain: Boolean,
     localFix: LocalGpsFix?,
     peers: List<RiderPeer>,
     waypoints: List<ConvoyWaypoint>,
@@ -580,7 +634,7 @@ private fun MapLibreVectorMapView(
         }
     }
 
-    LaunchedEffect(loadedStyle, riderName, localFix, peers, waypoints, activeSos) {
+    LaunchedEffect(loadedStyle, riderName, isRoadCaptain, localFix, peers, waypoints, activeSos) {
         val style = loadedStyle ?: return@LaunchedEffect
         val markerSource = style.getSourceAs<GeoJsonSource>(SRC_KONVOX_MARKERS)
         val sosSource = style.getSourceAs<GeoJsonSource>(SRC_KONVOX_SOS)
@@ -599,16 +653,18 @@ private fun MapLibreVectorMapView(
         peers.forEach { peer ->
             val lat = peer.latitude ?: return@forEach
             val lon = peer.longitude ?: return@forEach
-            val iconId = when (peer.connectionState) {
-                PeerConnectionState.DIRECT_1_HOP,
-                PeerConnectionState.RELAYED_MULTI_HOP -> "konvox_peer_mesh"
-                PeerConnectionState.INTERNET_RELAY_ONLY -> "konvox_peer_relay"
-                PeerConnectionState.OUT_OF_RANGE_WAITING -> "konvox_peer_frozen"
+            val iconId = when {
+                peer.isRoadCaptain -> "konvox_captain"
+                peer.connectionState == PeerConnectionState.DIRECT_1_HOP ||
+                    peer.connectionState == PeerConnectionState.RELAYED_MULTI_HOP -> "konvox_peer_mesh"
+                peer.connectionState == PeerConnectionState.INTERNET_RELAY_ONLY -> "konvox_peer_relay"
+                else -> "konvox_peer_frozen"
             }
+            val rcPrefix = if (peer.isRoadCaptain) "Road Captain • " else ""
             val label = if (peer.isLastSeenPinFrozen) {
-                "${peer.displayName} (Last)"
+                "$rcPrefix${peer.displayName} (Last)"
             } else {
-                "${peer.displayName} • ${peer.speedKmh.roundToInt()} km/h"
+                "$rcPrefix${peer.displayName} • ${peer.speedKmh.roundToInt()} km/h"
             }
             features += Feature.fromGeometry(Point.fromLngLat(lon, lat)).apply {
                 addStringProperty("icon", iconId)
@@ -619,9 +675,9 @@ private fun MapLibreVectorMapView(
 
         localFix?.let { fix ->
             features += Feature.fromGeometry(Point.fromLngLat(fix.longitude, fix.latitude)).apply {
-                addStringProperty("icon", "konvox_self")
+                addStringProperty("icon", if (isRoadCaptain) "konvox_captain" else "konvox_self")
                 addNumberProperty("heading", fix.headingDeg.toDouble())
-                addStringProperty("label", riderName)
+                addStringProperty("label", if (isRoadCaptain) "Road Captain • $riderName" else riderName)
             }
         }
         markerSource?.setGeoJson(FeatureCollection.fromFeatures(features))
@@ -690,6 +746,7 @@ private fun installKonvoxVectorLayers(
     textColor: Color
 ) {
     style.addImage("konvox_self", buildChevronBitmap(Color(0xFFEDF1F7).toArgb(), Color(0xFF0A0B0E).toArgb(), sizePx = 76))
+    style.addImage("konvox_captain", buildChevronBitmap(amberColor.toArgb(), Color(0xFFEDF1F7).toArgb(), sizePx = 82))
     style.addImage("konvox_peer_mesh", buildChevronBitmap(liveColor.toArgb(), Color(0xFF0A0B0E).toArgb(), sizePx = 68))
     style.addImage("konvox_peer_relay", buildChevronBitmap(silverColor.toArgb(), Color(0xFF0A0B0E).toArgb(), sizePx = 68))
     style.addImage("konvox_peer_frozen", buildChevronBitmap(amberColor.toArgb(), Color(0xFF0A0B0E).toArgb(), sizePx = 68))

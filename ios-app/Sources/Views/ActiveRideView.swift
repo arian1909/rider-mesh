@@ -292,18 +292,26 @@ struct ActiveRideView: View {
                 .background(palette.tacticalGreenBg)
                 .cornerRadius(9)
 
-                HStack(spacing: 5) {
-                    KonvoxVectorIcon(kind: .meshNodes, tint: viewModel.isRelayConnected ? palette.accentSilver : palette.liveTactical, size: 13)
-                    Text(viewModel.isRelayConnected ? s.transportHybridLive : s.transportMeshOnly)
-                        .font(.system(size: 10.5, weight: .bold))
-                        .lineLimit(1)
+                let isSelfCaptain = viewModel.activeConvoy?.isCreator == true
+                let peerCaptain = viewModel.peers.first { $0.isRoadCaptain }
+                if isSelfCaptain || peerCaptain != nil {
+                    let capText = isSelfCaptain
+                        ? "\(s.roadCaptainBadge) • \(s.youSuffix)"
+                        : "\(s.roadCaptainBadge) • \(peerCaptain?.displayName ?? "")"
+                    HStack(spacing: 5) {
+                        KonvoxVectorIcon(kind: .motoChevron, tint: palette.amberTactical, size: 12)
+                        Text(capText)
+                            .font(.system(size: 11, weight: .heavy))
+                            .lineLimit(1)
+                    }
+                    .foregroundColor(palette.amberTactical)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(palette.bronzeSoftBg)
+                    .cornerRadius(9)
+                    .overlay(RoundedRectangle(cornerRadius: 9).stroke(palette.amberTactical.opacity(0.55), lineWidth: 1))
                 }
-                .foregroundColor(palette.textPrimary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 5)
-                .background(viewModel.isRelayConnected ? palette.silverSoftBg : palette.slateSoftBg)
-                .cornerRadius(9)
+                Spacer(minLength: 0)
             }
         }
         .padding(14)
@@ -570,10 +578,22 @@ struct ActiveRideView: View {
                     .clipShape(Circle())
 
                 VStack(alignment: .leading, spacing: 2) {
-                    let label = viewModel.bikeLabel.isEmpty ? viewModel.riderName : "\(viewModel.riderName) (\(viewModel.bikeLabel))"
-                    Text("\(label) • \(s.youSuffix)")
-                        .font(.subheadline.bold())
-                        .foregroundColor(palette.textPrimary)
+                    HStack(spacing: 6) {
+                        let label = viewModel.bikeLabel.isEmpty ? viewModel.riderName : "\(viewModel.riderName) (\(viewModel.bikeLabel))"
+                        Text("\(label) • \(s.youSuffix)")
+                            .font(.subheadline.bold())
+                            .foregroundColor(palette.textPrimary)
+                        if viewModel.activeConvoy?.isCreator == true {
+                            Text(s.roadCaptainBadge)
+                                .font(.system(size: 9.5, weight: .heavy))
+                                .foregroundColor(palette.amberTactical)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(palette.bronzeSoftBg)
+                                .cornerRadius(6)
+                                .overlay(RoundedRectangle(cornerRadius: 6).stroke(palette.amberTactical.opacity(0.6), lineWidth: 1))
+                        }
+                    }
                     let spd = viewModel.localGpsFix.map { " • \(Int($0.speedKmh.rounded())) km/h" } ?? ""
                     Text(viewModel.isMicMuted ? s.micMutedTitle : "\(viewModel.audioGear.shortBadge)\(spd)")
                         .font(.caption2.bold())
@@ -632,10 +652,22 @@ struct ActiveRideView: View {
                 .clipShape(Circle())
 
             VStack(alignment: .leading, spacing: 2) {
-                let nameTitle = peer.bikeLabel.isEmpty ? peer.displayName : "\(peer.displayName) • \(peer.bikeLabel)"
-                Text("\(nameTitle)\(distTag)")
-                    .font(.subheadline.bold())
-                    .foregroundColor(palette.textPrimary)
+                HStack(spacing: 6) {
+                    let nameTitle = peer.bikeLabel.isEmpty ? peer.displayName : "\(peer.displayName) • \(peer.bikeLabel)"
+                    Text("\(nameTitle)\(distTag)")
+                        .font(.subheadline.bold())
+                        .foregroundColor(palette.textPrimary)
+                    if peer.isRoadCaptain {
+                        Text(s.roadCaptainBadge)
+                            .font(.system(size: 9.5, weight: .heavy))
+                            .foregroundColor(palette.amberTactical)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(palette.bronzeSoftBg)
+                            .cornerRadius(6)
+                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(palette.amberTactical.opacity(0.6), lineWidth: 1))
+                    }
+                }
                 let rttTag = (peer.rttMs > 0 && !isWaiting && !isInternetOnly) ? " • \(peer.rttMs)ms" : ""
                 let desc: String = {
                     switch peer.connectionState {

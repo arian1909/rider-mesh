@@ -6,6 +6,8 @@ struct ConvoyRadarMapView: View {
     let palette: RiderPalette
 
     @State private var followSelf = true
+    @State private var fitAllMode = false
+    @State private var hasAutoFittedPeers = false
     @State private var focusedPeerId: String? = nil
     @State private var headingUp = false
     @State private var expandedMap = false
@@ -15,6 +17,7 @@ struct ConvoyRadarMapView: View {
     @State private var manualLon = 106.8456
 
     private var s: AppStrings { viewModel.strings }
+    private var isSelfCaptain: Bool { viewModel.activeConvoy?.isCreator == true }
     private var focusedPeer: RiderPeer? {
         guard let pid = focusedPeerId else { return nil }
         return viewModel.peers.first { $0.nodeId == pid && $0.latitude != nil && $0.longitude != nil }
@@ -37,16 +40,35 @@ struct ConvoyRadarMapView: View {
                 if !peersWithGps.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
-                            let selfSelected = focusedPeerId == nil && followSelf
+                            let allActive = fitAllMode && focusedPeerId == nil
                             Button {
                                 focusedPeerId = nil
+                                followSelf = false
+                                fitAllMode = true
+                                fitAllTick += 1
+                            } label: {
+                                Text("\(s.mapFitAllBtn) (\(peersWithGps.count + (viewModel.localGpsFix != nil ? 1 : 0)))")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundColor(allActive ? palette.heroOnAccent : palette.textPrimary)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(allActive ? palette.accentPrimary : palette.cardElevated)
+                                    .cornerRadius(10)
+                                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(allActive ? palette.accentPrimary : palette.cardBorder, lineWidth: 1))
+                            }
+
+                            let selfSelected = focusedPeerId == nil && followSelf && !fitAllMode
+                            Button {
+                                focusedPeerId = nil
+                                fitAllMode = false
                                 followSelf = true
                                 if let fix = viewModel.localGpsFix {
                                     manualLat = fix.latitude
                                     manualLon = fix.longitude
                                 }
                             } label: {
-                                Text("\(s.focusSelfChip) • \(Int((viewModel.localGpsFix?.speedKmh ?? 0).rounded())) km/j")
+                                let selfTag = isSelfCaptain ? "RC • \(s.focusSelfChip)" : s.focusSelfChip
+                                Text("\(selfTag) • \(Int((viewModel.localGpsFix?.speedKmh ?? 0).rounded())) km/j")
                                     .font(.system(size: 11, weight: .bold))
                                     .foregroundColor(selfSelected ? palette.heroOnAccent : palette.textPrimary)
                                     .padding(.horizontal, 10)
@@ -63,6 +85,7 @@ struct ConvoyRadarMapView: View {
                                     return GeoMath.formatDistance(GeoMath.haversineMeters(lat1: fix.latitude, lon1: fix.longitude, lat2: plat, lon2: plon))
                                 }()
                                 let tint: Color = {
+                                    if peer.isRoadCaptain { return palette.amberTactical }
                                     switch peer.connectionState {
                                     case .direct1Hop, .relayedMultiHop: return palette.liveTactical
                                     case .internetRelayOnly: return palette.accentSilver
@@ -71,9 +94,11 @@ struct ConvoyRadarMapView: View {
                                 }()
                                 Button {
                                     focusedPeerId = peer.nodeId
+                                    fitAllMode = false
                                     followSelf = false
                                 } label: {
-                                    Text("\(peer.displayName) • \(distStr)")
+                                    let rcPrefix = peer.isRoadCaptain ? "RC • " : ""
+                                    Text("\(rcPrefix)\(peer.displayName) • \(distStr)")
                                         .font(.system(size: 11, weight: .semibold))
                                         .foregroundColor(palette.textPrimary)
                                         .padding(.horizontal, 10)
@@ -93,12 +118,13 @@ struct ConvoyRadarMapView: View {
                     TacticalAppleMapRepresentable(
                         viewModel: viewModel,
                         palette: palette,
-                        followTarget: followSelf || focusedPeer != nil,
+                        followTarget: (followSelf || focusedPeer != nil) && !fitAllMode,
                         targetLat: centerLat,
                         targetLon: centerLon,
                         headingUp: headingUp,
                         activeHeadingDeg: headingUp ? (focusedPeer?.headingDeg ?? viewModel.localGpsFix?.headingDeg ?? 0) : 0,
                         followSelf: $followSelf,
+                        fitAllMode: $fitAllMode,
                         focusedPeerId: $focusedPeerId,
                         spanDegrees: $spanDegrees,
                         fitAllTick: fitAllTick,
@@ -151,8 +177,14 @@ struct ConvoyRadarMapView: View {
                         HStack {
                             Spacer()
                             VStack(spacing: 6) {
-                                smallMapBtn("+") { spanDegrees = max(0.002, spanDegrees * 0.55) }
-                                smallMapBtn("-") { spanDegrees = min(1.5, spanDegrees * 1.75) }
+                                smallMapBtn("+") {
+                                    fitAllMode = false
+                                    spanDegrees = max(0.002, spanDegrees * 0.55)
+                                }
+                                smallMapBtn("-") {
+                                    fitAllMode = false
+                                    spanDegrees = min(1.5, spanDegrees * 1.75)
+                                }
                             }
                         }
                     }
@@ -165,6 +197,7 @@ struct ConvoyRadarMapView: View {
                 HStack(spacing: 8) {
                     Button {
                         focusedPeerId = nil
+                        fitAllMode = false
                         followSelf = true
                         if let fix = viewModel.localGpsFix {
                             manualLat = fix.latitude
@@ -173,23 +206,24 @@ struct ConvoyRadarMapView: View {
                     } label: {
                         Text(s.mapFollowBtn)
                             .font(.caption.bold())
-                            .foregroundColor((followSelf && focusedPeerId == nil) ? palette.liveTactical : palette.textPrimary)
+                            .foregroundColor((followSelf && focusedPeerId == nil && !fitAllMode) ? palette.liveTactical : palette.textPrimary)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 9)
-                            .overlay(RoundedCornerShapeButton(color: (followSelf && focusedPeerId == nil) ? palette.liveTactical : palette.cardBorder))
+                            .overlay(RoundedCornerShapeButton(color: (followSelf && focusedPeerId == nil && !fitAllMode) ? palette.liveTactical : palette.cardBorder))
                     }
 
                     Button {
                         focusedPeerId = nil
                         followSelf = false
+                        fitAllMode = true
                         fitAllTick += 1
                     } label: {
                         Text(s.mapFitAllBtn)
                             .font(.caption.bold())
-                            .foregroundColor(palette.textPrimary)
+                            .foregroundColor(fitAllMode ? palette.liveTactical : palette.textPrimary)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 9)
-                            .overlay(RoundedCornerShapeButton(color: palette.cardBorder))
+                            .overlay(RoundedCornerShapeButton(color: fitAllMode ? palette.liveTactical : palette.cardBorder))
                     }
 
                     Button {
@@ -253,6 +287,17 @@ struct ConvoyRadarMapView: View {
             .cornerRadius(20)
             .overlay(RoundedRectangle(cornerRadius: 20).stroke(palette.cardBorder, lineWidth: 1))
         }
+        .onChange(of: viewModel.peers.filter { $0.latitude != nil && $0.longitude != nil }.count) { gpsCount in
+            if gpsCount > 0 && !hasAutoFittedPeers {
+                hasAutoFittedPeers = true
+                fitAllMode = true
+                followSelf = false
+                focusedPeerId = nil
+                fitAllTick += 1
+            } else if gpsCount > 0 && fitAllMode {
+                fitAllTick += 1
+            }
+        }
     }
 
     private func RoundedCornerShapeButton(color: Color) -> some View {
@@ -289,6 +334,7 @@ struct ConvoyRadarMapView: View {
 private final class KonvoxMapAnnotation: NSObject, MKAnnotation {
     enum MarkerKind {
         case selfRider
+        case roadCaptain
         case peerMesh
         case peerRelay
         case peerFrozen
@@ -319,6 +365,7 @@ private struct TacticalAppleMapRepresentable: UIViewRepresentable {
     let headingUp: Bool
     let activeHeadingDeg: Double
     @Binding var followSelf: Bool
+    @Binding var fitAllMode: Bool
     @Binding var focusedPeerId: String?
     @Binding var spanDegrees: Double
     let fitAllTick: Int
@@ -369,12 +416,17 @@ private struct TacticalAppleMapRepresentable: UIViewRepresentable {
         for peer in viewModel.peers {
             guard let lat = peer.latitude, let lon = peer.longitude else { continue }
             let kind: KonvoxMapAnnotation.MarkerKind
-            switch peer.connectionState {
-            case .direct1Hop, .relayedMultiHop: kind = .peerMesh
-            case .internetRelayOnly: kind = .peerRelay
-            case .outOfRangeWaiting: kind = .peerFrozen
+            if peer.isRoadCaptain {
+                kind = .roadCaptain
+            } else {
+                switch peer.connectionState {
+                case .direct1Hop, .relayedMultiHop: kind = .peerMesh
+                case .internetRelayOnly: kind = .peerRelay
+                case .outOfRangeWaiting: kind = .peerFrozen
+                }
             }
-            let title = peer.isLastSeenPinFrozen ? "\(peer.displayName) (Last)" : "\(peer.displayName) • \(Int(peer.speedKmh.rounded())) km/h"
+            let rcPrefix = peer.isRoadCaptain ? "Road Captain • " : ""
+            let title = peer.isLastSeenPinFrozen ? "\(rcPrefix)\(peer.displayName) (Last)" : "\(rcPrefix)\(peer.displayName) • \(Int(peer.speedKmh.rounded())) km/h"
             newAnnots.append(KonvoxMapAnnotation(
                 coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lon),
                 title: title,
@@ -384,10 +436,11 @@ private struct TacticalAppleMapRepresentable: UIViewRepresentable {
         }
 
         if let fix = viewModel.localGpsFix {
+            let selfCap = viewModel.activeConvoy?.isCreator == true
             newAnnots.append(KonvoxMapAnnotation(
                 coordinate: CLLocationCoordinate2D(latitude: fix.latitude, longitude: fix.longitude),
-                title: viewModel.riderName,
-                kind: .selfRider,
+                title: selfCap ? "Road Captain • \(viewModel.riderName)" : viewModel.riderName,
+                kind: selfCap ? .roadCaptain : .selfRider,
                 headingDeg: fix.headingDeg
             ))
         }
@@ -449,6 +502,7 @@ private struct TacticalAppleMapRepresentable: UIViewRepresentable {
             let center = mapView.region.center
             DispatchQueue.main.async {
                 self.parent.followSelf = false
+                self.parent.fitAllMode = false
                 self.parent.focusedPeerId = nil
                 self.parent.manualLat = center.latitude
                 self.parent.manualLon = center.longitude
@@ -511,7 +565,7 @@ private struct TacticalAppleMapRepresentable: UIViewRepresentable {
                     UIColor.white.setFill()
                     inner.fill()
 
-                case .selfRider, .peerMesh, .peerRelay, .peerFrozen:
+                case .selfRider, .roadCaptain, .peerMesh, .peerRelay, .peerFrozen:
                     cg.saveGState()
                     cg.translateBy(x: cx, y: cy)
                     cg.rotate(by: CGFloat(headingDeg * .pi / 180.0))
@@ -524,13 +578,14 @@ private struct TacticalAppleMapRepresentable: UIViewRepresentable {
                     let fill: UIColor
                     switch kind {
                     case .selfRider: fill = UIColor(red: 0.93, green: 0.95, blue: 0.97, alpha: 1)
+                    case .roadCaptain: fill = UIColor(red: 0.85, green: 0.65, blue: 0.25, alpha: 1)
                     case .peerMesh: fill = UIColor(red: 0.31, green: 0.62, blue: 0.46, alpha: 1)
                     case .peerRelay: fill = UIColor(red: 0.68, green: 0.71, blue: 0.76, alpha: 1)
                     case .peerFrozen: fill = UIColor(red: 0.78, green: 0.59, blue: 0.24, alpha: 1)
                     default: fill = .white
                     }
                     fill.setFill()
-                    UIColor(red: 0.04, green: 0.04, blue: 0.06, alpha: 1).setStroke()
+                    (kind == .roadCaptain ? UIColor.white : UIColor(red: 0.04, green: 0.04, blue: 0.06, alpha: 1)).setStroke()
                     p.lineWidth = 1.8
                     p.fill()
                     p.stroke()

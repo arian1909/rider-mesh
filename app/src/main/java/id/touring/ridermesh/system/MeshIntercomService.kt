@@ -113,6 +113,7 @@ class MeshIntercomService : Service() {
         const val EXTRA_CONVOY_ID = "extra_convoy_id"
         const val EXTRA_CONVOY_NAME = "extra_convoy_name"
         const val EXTRA_CONVOY_PIN = "extra_convoy_pin"
+        const val EXTRA_IS_CREATOR = "extra_is_creator"
 
         private val _uiState = MutableStateFlow(RideSessionUiState())
         val uiState: StateFlow<RideSessionUiState> = _uiState.asStateFlow()
@@ -126,6 +127,7 @@ class MeshIntercomService : Service() {
                 putExtra(EXTRA_CONVOY_ID, config.convoyId)
                 putExtra(EXTRA_CONVOY_NAME, config.convoyName)
                 putExtra(EXTRA_CONVOY_PIN, config.pinCode)
+                putExtra(EXTRA_IS_CREATOR, config.isCreator)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
@@ -409,6 +411,7 @@ class MeshIntercomService : Service() {
             onPeerConnected = { epId, peerNodeId, peerName ->
                 meshRouter.onDirectEndpointConnected(epId, peerNodeId, peerName)
                 sendImmediateHeartbeat()
+                _uiState.value.localGpsFix?.let { meshRouter.originateGpsFix(it) }
             },
             onPeerDisconnected = { epId ->
                 meshRouter.onDirectEndpointDisconnected(epId)
@@ -424,6 +427,7 @@ class MeshIntercomService : Service() {
             onBridgePeerConnected = { epId, peerNodeId, peerName ->
                 meshRouter.onDirectEndpointConnected(epId, peerNodeId, peerName)
                 sendImmediateHeartbeat()
+                _uiState.value.localGpsFix?.let { meshRouter.originateGpsFix(it) }
             },
             onBridgePeerDisconnected = { epId ->
                 meshRouter.onDirectEndpointDisconnected(epId)
@@ -454,7 +458,8 @@ class MeshIntercomService : Service() {
                 val id = intent.getStringExtra(EXTRA_CONVOY_ID)?.ifBlank { "TR01" } ?: "TR01"
                 val name = intent.getStringExtra(EXTRA_CONVOY_NAME)?.ifBlank { "Touring" } ?: "Touring"
                 val pin = intent.getStringExtra(EXTRA_CONVOY_PIN) ?: ""
-                val config = ConvoyConfig(convoyId = id, convoyName = name, pinCode = pin)
+                val isCreator = intent.getBooleanExtra(EXTRA_IS_CREATOR, false)
+                val config = ConvoyConfig(convoyId = id, convoyName = name, pinCode = pin, isCreator = isCreator)
                 prefs.saveLastConvoy(config)
                 beginActiveRideSession(config)
             }
@@ -523,18 +528,23 @@ class MeshIntercomService : Service() {
                     val convoyName = _uiState.value.activeConvoy?.convoyName ?: "KONVOX"
                     updateNotification(convoyName, activePeers, audioController.isMicMuted)
                 }
+                if (tick % 8 == 0) {
+                    _uiState.value.localGpsFix?.let { meshRouter.originateGpsFix(it) }
+                }
             }
         }
     }
 
     private fun sendImmediateHeartbeat() {
         val gearBadge = audioController.deviceRouter.activeGear.value.shortBadge
+        val isCreator = _uiState.value.activeConvoy?.isCreator == true
         meshRouter.originateHeartbeat(
             displayName = prefs.riderName,
             bikeLabel = prefs.bikeLabel,
             batteryPercent = readBatteryPercent(),
             isMuted = audioController.isMicMuted,
-            audioGear = gearBadge
+            audioGear = gearBadge,
+            isRoadCaptain = isCreator
         )
     }
 
@@ -569,6 +579,10 @@ class MeshIntercomService : Service() {
             launch {
                 mqttRelay.isRelayConnected.collect { connected ->
                     _uiState.update { it.copy(isRelayConnected = connected) }
+                    if (connected) {
+                        sendImmediateHeartbeat()
+                        _uiState.value.localGpsFix?.let { meshRouter.originateGpsFix(it) }
+                    }
                 }
             }
             launch {

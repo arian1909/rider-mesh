@@ -293,29 +293,38 @@ fun ActiveRideScreen(
                             }
                         }
 
-                        Surface(
-                            modifier = Modifier.weight(1f),
-                            color = if (state.isRelayConnected) p.silverSoftBg else p.slateSoftBg,
-                            shape = RoundedCornerShape(9.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                        val isSelfCaptain = state.activeConvoy?.isCreator == true
+                        val peerCaptain = state.peers.firstOrNull { it.isRoadCaptain }
+                        val captainText = when {
+                            isSelfCaptain -> "${strings.roadCaptainBadge} • ${strings.youSuffix}"
+                            peerCaptain != null -> "${strings.roadCaptainBadge} • ${peerCaptain.displayName}"
+                            else -> null
+                        }
+                        if (captainText != null) {
+                            Surface(
+                                color = p.bronzeSoftBg,
+                                shape = RoundedCornerShape(9.dp),
+                                border = BorderStroke(1.dp, p.amberTactical.copy(alpha = 0.55f))
                             ) {
-                                KonvoxVectorIcon(
-                                    kind = KonvoxIconKind.MESH_NODES,
-                                    tint = if (state.isRelayConnected) p.accentSilver else p.liveTactical,
-                                    size = 13.dp
-                                )
-                                Spacer(Modifier.width(5.dp))
-                                Text(
-                                    text = if (state.isRelayConnected) strings.transportHybridLive else strings.transportMeshOnly,
-                                    color = p.textPrimary,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 10.5.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    KonvoxVectorIcon(
+                                        kind = KonvoxIconKind.MOTO_CHEVRON,
+                                        tint = p.amberTactical,
+                                        size = 12.dp
+                                    )
+                                    Spacer(Modifier.width(5.dp))
+                                    Text(
+                                        text = captainText,
+                                        color = p.amberTactical,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }
@@ -644,6 +653,7 @@ fun ActiveRideScreen(
                 ConvoyRadarMapSection(
                     strings = strings,
                     riderName = state.riderName,
+                    isRoadCaptain = state.activeConvoy?.isCreator == true,
                     localFix = state.localGpsFix,
                     peers = state.peers,
                     waypoints = state.waypoints,
@@ -1326,15 +1336,35 @@ private fun SelfRiderRow(state: RideSessionUiState, strings: AppStrings) {
             }
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                val label = if (state.bikeLabel.isNotBlank()) "${state.riderName} (${state.bikeLabel})" else state.riderName
-                Text(
-                    text = "$label • ${strings.youSuffix}",
-                    color = p.textPrimary,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val label = if (state.bikeLabel.isNotBlank()) "${state.riderName} (${state.bikeLabel})" else state.riderName
+                    Text(
+                        text = "$label • ${strings.youSuffix}",
+                        color = p.textPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (state.activeConvoy?.isCreator == true) {
+                        Surface(
+                            color = p.bronzeSoftBg,
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(1.dp, p.amberTactical.copy(alpha = 0.6f))
+                        ) {
+                            Text(
+                                text = strings.roadCaptainBadge,
+                                color = p.amberTactical,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
                 val speedSuffix = state.localGpsFix?.let { " • ${it.speedKmh.roundToInt()} km/h" } ?: ""
                 Text(
                     text = if (state.isMicMuted) strings.notifMicMuted else "${strings.gearActiveSuffix(state.activeAudioGear.shortBadge)}$speedSuffix",
@@ -1400,15 +1430,35 @@ private fun PeerRiderRow(peer: RiderPeer, localFix: LocalGpsFix?, strings: AppSt
             }
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                val title = if (peer.bikeLabel.isNotBlank()) "${peer.displayName} • ${peer.bikeLabel}" else peer.displayName
-                Text(
-                    text = "$title$distBadge",
-                    color = p.textPrimary,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val title = if (peer.bikeLabel.isNotBlank()) "${peer.displayName} • ${peer.bikeLabel}" else peer.displayName
+                    Text(
+                        text = "$title$distBadge",
+                        color = p.textPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (peer.isRoadCaptain) {
+                        Surface(
+                            color = p.bronzeSoftBg,
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(1.dp, p.amberTactical.copy(alpha = 0.6f))
+                        ) {
+                            Text(
+                                text = strings.roadCaptainBadge,
+                                color = p.amberTactical,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
 
                 val rttTag = if (peer.rttMs > 0 && !isWaiting && !isInternetOnly) " • ${peer.rttMs}ms" else ""
                 val hopDescription = when (peer.connectionState) {

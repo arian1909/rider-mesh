@@ -20,11 +20,20 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import id.touring.ridermesh.auth.SupabaseAuthClient
+import kotlinx.coroutines.launch
 import id.touring.ridermesh.system.MeshIntercomService
 import id.touring.ridermesh.system.SystemReadinessManager
 import id.touring.ridermesh.ui.ActiveRideScreen
@@ -104,6 +113,8 @@ class MainActivity : ComponentActivity() {
                 val cacheTotal by viewModel.cacheTotal.collectAsState()
 
                 var showGuideDialog by rememberSaveable { mutableStateOf(false) }
+
+                val uiScope = rememberCoroutineScope()
 
                 val permissionLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -189,10 +200,40 @@ class MainActivity : ComponentActivity() {
                                 onToggleLanguage = { viewModel.toggleLanguage() },
                                 onCycleThemeMode = { viewModel.cycleThemeMode() },
                                 onStartGoogleSso = {
-                                    viewModel.requestGoogleOAuthLaunch(strings.authGoogleDisabledNote) { url ->
-                                        try {
-                                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                                        } catch (_: Exception) {
+                                    viewModel.ensureGoogleProviderReady(strings.authGoogleDisabledNote) {
+                                        uiScope.launch {
+                                            val rawNonce = SupabaseAuthClient.generateCodeVerifier()
+                                            val hashedNonce = SupabaseAuthClient.computeSha256Hex(rawNonce)
+                                            try {
+                                                val credMgr = CredentialManager.create(this@MainActivity)
+                                                val googleOpt = GetSignInWithGoogleOption.Builder(
+                                                    SupabaseAuthClient.GOOGLE_WEB_CLIENT_ID
+                                                )
+                                                    .setNonce(hashedNonce)
+                                                    .build()
+                                                val req = GetCredentialRequest.Builder()
+                                                    .addCredentialOption(googleOpt)
+                                                    .build()
+                                                val result = credMgr.getCredential(this@MainActivity, req)
+                                                val cred = result.credential
+                                                if (cred is CustomCredential &&
+                                                    cred.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+                                                ) {
+                                                    val googleCred = GoogleIdTokenCredential.createFrom(cred.data)
+                                                    viewModel.signInWithGoogleIdToken(googleCred.idToken, rawNonce)
+                                                } else {
+                                                    val fallbackUrl = viewModel.buildFallbackBrowserGoogleOAuthUrl()
+                                                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(fallbackUrl)))
+                                                }
+                                            } catch (_: GetCredentialCancellationException) {
+                                                // User dismissed bottom sheet intentionally
+                                            } catch (_: Exception) {
+                                                try {
+                                                    val fallbackUrl = viewModel.buildFallbackBrowserGoogleOAuthUrl()
+                                                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(fallbackUrl)))
+                                                } catch (_: Exception) {
+                                                }
+                                            }
                                         }
                                     }
                                 },

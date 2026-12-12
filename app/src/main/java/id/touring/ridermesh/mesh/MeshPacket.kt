@@ -99,13 +99,15 @@ data class MeshPacket(
             bikeLabel: String,
             batteryPercent: Int,
             isMuted: Boolean,
-            audioGear: String
+            audioGear: String,
+            isRoadCaptain: Boolean = false
         ): ByteArray {
             val safeName = displayName.replace("|", " ").trim().take(24)
             val safeBike = bikeLabel.replace("|", " ").trim().take(18)
             val safeGear = audioGear.replace("|", " ").trim().take(14)
             val mutedFlag = if (isMuted) "1" else "0"
-            return "$safeName|$safeBike|${batteryPercent.coerceIn(0, 100)}|$mutedFlag|$safeGear"
+            val captainFlag = if (isRoadCaptain) "1" else "0"
+            return "$safeName|$safeBike|${batteryPercent.coerceIn(0, 100)}|$mutedFlag|$safeGear|$captainFlag"
                 .toByteArray(Charsets.UTF_8)
         }
 
@@ -118,7 +120,8 @@ data class MeshPacket(
                     bikeLabel = parts[1],
                     batteryPercent = parts[2].toIntOrNull()?.coerceIn(0, 100) ?: 100,
                     isMuted = parts[3] == "1",
-                    audioGear = parts[4].ifBlank { "Audio" }
+                    audioGear = parts[4].ifBlank { "Audio" },
+                    isRoadCaptain = parts.getOrNull(5) == "1"
                 )
             } catch (_: Exception) {
                 null
@@ -376,7 +379,8 @@ data class MeshPacket(
         val bikeLabel: String,
         val batteryPercent: Int,
         val isMuted: Boolean,
-        val audioGear: String
+        val audioGear: String,
+        val isRoadCaptain: Boolean = false
     )
 
     fun encode(): ByteArray {

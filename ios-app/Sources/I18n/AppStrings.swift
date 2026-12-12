@@ -196,6 +196,7 @@ struct AppStrings {
     let mapExpandBtn: String
     let mapCompactBtn: String
     let focusSelfChip: String
+    let roadCaptainBadge: String
     let mapFollowBtn: String
     let mapFitAllBtn: String
     let mapCacheAreaBtn: String
@@ -389,6 +390,7 @@ struct AppStrings {
         mapExpandBtn: "Perluas",
         mapCompactBtn: "Ringkas",
         focusSelfChip: "Saya",
+        roadCaptainBadge: "Road Captain",
         mapFollowBtn: "Ikuti",
         mapFitAllBtn: "Semua",
         mapCacheAreaBtn: "Cache Area",
@@ -583,6 +585,7 @@ struct AppStrings {
         mapExpandBtn: "Expand",
         mapCompactBtn: "Compact",
         focusSelfChip: "Me",
+        roadCaptainBadge: "Road Captain",
         mapFollowBtn: "Follow",
         mapFitAllBtn: "Fit All",
         mapCacheAreaBtn: "Cache Area",

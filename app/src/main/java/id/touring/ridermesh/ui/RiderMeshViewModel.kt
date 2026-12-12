@@ -199,17 +199,14 @@ class RiderMeshViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun requestGoogleOAuthLaunch(
+    fun ensureGoogleProviderReady(
         disabledMsg: String,
-        onLaunchBrowser: (String) -> Unit
+        onReady: () -> Unit
     ) {
         _authErrorMessage.value = null
         _authInfoMessage.value = null
         if (_googleProviderEnabled.value == true) {
-            val verifier = SupabaseAuthClient.generateCodeVerifier()
-            prefs.pendingPkceVerifier = verifier
-            val challenge = SupabaseAuthClient.computeS256Challenge(verifier)
-            onLaunchBrowser(SupabaseAuthClient.buildGooglePkceAuthorizeUrl(challenge))
+            onReady()
             return
         }
         _isAuthBusy.value = true
@@ -218,14 +215,27 @@ class RiderMeshViewModel(application: Application) : AndroidViewModel(applicatio
             _googleProviderEnabled.value = enabledNow
             _isAuthBusy.value = false
             if (enabledNow) {
-                val verifier = SupabaseAuthClient.generateCodeVerifier()
-                prefs.pendingPkceVerifier = verifier
-                val challenge = SupabaseAuthClient.computeS256Challenge(verifier)
-                val url = SupabaseAuthClient.buildGooglePkceAuthorizeUrl(challenge)
-                launch(Dispatchers.Main) { onLaunchBrowser(url) }
+                launch(Dispatchers.Main) { onReady() }
             } else {
                 _authErrorMessage.value = SupabaseAuthClient.sanitizeErrorMessage(disabledMsg)
             }
+        }
+    }
+
+    fun buildFallbackBrowserGoogleOAuthUrl(): String {
+        val verifier = SupabaseAuthClient.generateCodeVerifier()
+        prefs.pendingPkceVerifier = verifier
+        val challenge = SupabaseAuthClient.computeS256Challenge(verifier)
+        return SupabaseAuthClient.buildGooglePkceAuthorizeUrl(challenge)
+    }
+
+    fun signInWithGoogleIdToken(idToken: String, rawNonce: String) {
+        _isAuthBusy.value = true
+        _authErrorMessage.value = null
+        _authInfoMessage.value = null
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = SupabaseAuthClient.signInWithGoogleIdToken(idToken, rawNonce)
+            processAuthResult(result)
         }
     }
 
@@ -679,13 +689,14 @@ class RiderMeshViewModel(application: Application) : AndroidViewModel(applicatio
         val config = ConvoyConfig(
             convoyId = randomCode,
             convoyName = convoyName.trim().ifBlank { "Touring" },
-            pinCode = pinCode.trim()
+            pinCode = pinCode.trim(),
+            isCreator = true
         )
         launchConvoySession(config)
     }
 
     fun joinConvoy(config: ConvoyConfig) {
-        launchConvoySession(config)
+        launchConvoySession(config.copy(isCreator = false))
     }
 
     private fun launchConvoySession(config: ConvoyConfig) {

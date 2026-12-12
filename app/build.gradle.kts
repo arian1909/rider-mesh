@@ -85,6 +85,11 @@ dependencies {
     // Native Vector Map Engine (OpenFreeMap 60fps Vector Tiles, zero API key)
     implementation(libs.maplibre.android)
 
+    // Native 1-Tap Google Sign-In Bottom Sheet (Credential Manager)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play.services.auth)
+    implementation(libs.google.identity.googleid)
+
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
 }

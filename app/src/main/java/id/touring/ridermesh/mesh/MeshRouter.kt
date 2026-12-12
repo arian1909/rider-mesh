@@ -73,7 +73,8 @@ class MeshRouter(
         var headingDeg: Float = 0f,
         var altitudeMeters: Int = 0,
         var lastGpsUpdateMs: Long = 0L,
-        var latestStatus: id.touring.ridermesh.model.RiderStatusType? = null
+        var latestStatus: id.touring.ridermesh.model.RiderStatusType? = null,
+        var isRoadCaptain: Boolean = false
     ) {
         val lastSeenMs: Long
             get() = maxOf(lastLocalMeshSeenMs, lastInternetRelaySeenMs)
@@ -150,6 +151,7 @@ class MeshRouter(
         batteryPercent: Int,
         isMuted: Boolean,
         audioGear: String,
+        isRoadCaptain: Boolean = false,
         nowMs: Long = System.currentTimeMillis()
     ) {
         val targets = endpointToNodeId.keys.toSet()
@@ -160,7 +162,7 @@ class MeshRouter(
             seqNum = hbSeq,
             hopCount = 1,
             remainingTtl = MeshPacket.DEFAULT_MAX_TTL,
-            payload = MeshPacket.encodeHeartbeatPayload(displayName, bikeLabel, batteryPercent, isMuted, audioGear)
+            payload = MeshPacket.encodeHeartbeatPayload(displayName, bikeLabel, batteryPercent, isMuted, audioGear, isRoadCaptain)
         )
         markSeen(localNodeId, hbPacket.type, hbPacket.seqNum)
         val hbEncoded = hbPacket.encode()
@@ -339,6 +341,7 @@ class MeshRouter(
                     peer.batteryPercent = hb.batteryPercent
                     peer.isMuted = hb.isMuted
                     peer.audioGear = hb.audioGear
+                    peer.isRoadCaptain = hb.isRoadCaptain
                 }
             }
 
@@ -571,7 +574,8 @@ class MeshRouter(
             altitudeMeters = rec.altitudeMeters,
             lastGpsUpdateMs = rec.lastGpsUpdateMs,
             isLastSeenPinFrozen = (state == PeerConnectionState.OUT_OF_RANGE_WAITING && rec.latitude != null && rec.longitude != null),
-            latestStatus = rec.latestStatus
+            latestStatus = rec.latestStatus,
+            isRoadCaptain = rec.isRoadCaptain
         )
     }
 
