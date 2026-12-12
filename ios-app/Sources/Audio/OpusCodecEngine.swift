@@ -122,25 +122,49 @@ final class OpusCodecEngine {
             guard let dec = stream.decoder else { continue }
             var contributed = false
 
-            if !stream.queue.isEmpty {
-                let nextFrame = stream.queue.removeFirst()
-                let decodedCount = nextFrame.opusBytes.withUnsafeBytes { rawPtr -> Int32 in
-                    let u8 = rawPtr.bindMemory(to: UInt8.self)
-                    return stream.decodeScratch.withUnsafeMutableBufferPointer { outPtr in
-                        opus_decode(
-                            dec,
-                            u8.baseAddress!,
-                            Int32(u8.count),
-                            outPtr.baseAddress!,
-                            Int32(Self.frameSamples),
-                            0
-                        )
+            if let peekFrame = stream.queue.first {
+                let expectedNext = stream.lastPlayedSeq >= 0 ? ((stream.lastPlayedSeq + 1) & 0xFFFF) : peekFrame.seqNum
+                let seqGap = stream.lastPlayedSeq >= 0 ? Int(Int16(truncatingIfNeeded: peekFrame.seqNum &- expectedNext)) : 0
+                if seqGap == 1 {
+                    // Recover single lost packet using Inband FEC (decode_fec = 1) before popping peekFrame
+                    let decodedCount = peekFrame.opusBytes.withUnsafeBytes { rawPtr -> Int32 in
+                        let u8 = rawPtr.bindMemory(to: UInt8.self)
+                        return stream.decodeScratch.withUnsafeMutableBufferPointer { outPtr in
+                            opus_decode(
+                                dec,
+                                u8.baseAddress!,
+                                Int32(u8.count),
+                                outPtr.baseAddress!,
+                                Int32(Self.frameSamples),
+                                1
+                            )
+                        }
                     }
-                }
-                if decodedCount > 0 {
-                    stream.lastPlayedSeq = nextFrame.seqNum
-                    stream.consecutivePlcFrames = 0
-                    contributed = true
+                    if decodedCount > 0 {
+                        stream.lastPlayedSeq = expectedNext
+                        stream.consecutivePlcFrames = 0
+                        contributed = true
+                    }
+                } else {
+                    let nextFrame = stream.queue.removeFirst()
+                    let decodedCount = nextFrame.opusBytes.withUnsafeBytes { rawPtr -> Int32 in
+                        let u8 = rawPtr.bindMemory(to: UInt8.self)
+                        return stream.decodeScratch.withUnsafeMutableBufferPointer { outPtr in
+                            opus_decode(
+                                dec,
+                                u8.baseAddress!,
+                                Int32(u8.count),
+                                outPtr.baseAddress!,
+                                Int32(Self.frameSamples),
+                                0
+                            )
+                        }
+                    }
+                    if decodedCount > 0 {
+                        stream.lastPlayedSeq = nextFrame.seqNum
+                        stream.consecutivePlcFrames = 0
+                        contributed = true
+                    }
                 }
             } else if stream.lastPlayedSeq >= 0 &&
                 stream.consecutivePlcFrames < 2 &&

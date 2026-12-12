@@ -235,7 +235,7 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
                         )
                     )
                 }
-                self.audioController.announceRiderCue("\(wp.senderName): \(label)", risingTone: !wp.category.isHazard)
+                self.audioController.announceRiderCue(s.ttsPinFrom(wp.senderName, label), risingTone: !wp.category.isHazard)
             },
             onSosAlertReceived: { [weak self] sos in
                 guard let self else { return }
@@ -639,6 +639,12 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
             multipeerTransport.startPassiveLobbyScan()
             bleBridge.startPassiveLobbyScan()
         }
+    }
+
+    func refreshPassiveLobbyDiscovery() {
+        guard !isRideActive else { return }
+        multipeerTransport.refreshPassiveLobbyScan()
+        bleBridge.refreshPassiveLobbyScan()
     }
 
     func requestMicrophonePermission() {

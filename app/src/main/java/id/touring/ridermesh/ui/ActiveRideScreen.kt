@@ -1,5 +1,6 @@
 package id.touring.ridermesh.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -73,6 +74,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import id.touring.ridermesh.mesh.WifiDirectMeshTransport
 import id.touring.ridermesh.model.LocalGpsFix
 import id.touring.ridermesh.model.NoticeTone
 import id.touring.ridermesh.model.PeerConnectionState
@@ -129,6 +131,16 @@ fun ActiveRideScreen(
     var showQrModal by remember { mutableStateOf(false) }
     var showStopConfirm by remember { mutableStateOf(false) }
     var showRideSettings by remember { mutableStateOf(false) }
+
+    BackHandler {
+        when {
+            showQrModal -> showQrModal = false
+            showStopConfirm -> showStopConfirm = false
+            showRideSettings -> showRideSettings = false
+            activeTab != 0 -> activeTab = 0
+            else -> showStopConfirm = true
+        }
+    }
 
     val connectedPeersCount = state.peers.count {
         it.connectionState != PeerConnectionState.OUT_OF_RANGE_WAITING
@@ -1177,8 +1189,16 @@ fun ActiveRideScreen(
 
     if (showQrModal) {
         val convoy = state.activeConvoy
-        val qrBitmap = remember(convoy) {
-            convoy?.let { QrCodeHelper.generateQrBitmap(it.toQrPayload(), 460) }
+        var qrModeWifiBridge by remember { mutableStateOf(false) }
+        val qrBitmap = remember(convoy, qrModeWifiBridge) {
+            convoy?.let {
+                val payload = if (qrModeWifiBridge) {
+                    WifiDirectMeshTransport.wifiJoinQrPayload(it)
+                } else {
+                    it.toQrPayload()
+                }
+                QrCodeHelper.generateQrBitmap(payload, 460)
+            }
         }
         AlertDialog(
             onDismissRequest = { showQrModal = false },
@@ -1190,10 +1210,67 @@ fun ActiveRideScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(strings.inviteQrDesc(convoy?.convoyName ?: "KONVOX"), color = p.textSecondary, fontSize = 13.sp, textAlign = TextAlign.Center)
-                    Text(convoy?.convoyId ?: "-", color = p.textPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 32.sp, letterSpacing = 4.sp)
-                    if (convoy?.isPinProtected == true) {
-                        Text(strings.pinBadge(convoy.pinCode), color = p.amberTactical, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(p.cardElevated)
+                            .border(1.dp, p.cardBorder, RoundedCornerShape(12.dp))
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(if (!qrModeWifiBridge) p.accentPrimary else Color.Transparent)
+                                .clickable { qrModeWifiBridge = false }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = strings.qrModeRoomBtn,
+                                color = if (!qrModeWifiBridge) p.heroOnAccent else p.textSecondary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.5.sp
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(if (qrModeWifiBridge) p.accentPrimary else Color.Transparent)
+                                .clickable { qrModeWifiBridge = true }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = strings.qrModeWifiBridgeBtn,
+                                color = if (qrModeWifiBridge) p.heroOnAccent else p.textSecondary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.5.sp
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = if (qrModeWifiBridge) strings.qrWifiBridgeHint else strings.inviteQrDesc(convoy?.convoyName ?: "KONVOX"),
+                        color = p.textSecondary,
+                        fontSize = 12.5.sp,
+                        textAlign = TextAlign.Center
+                    )
+                    if (!qrModeWifiBridge) {
+                        Text(convoy?.convoyId ?: "-", color = p.textPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 32.sp, letterSpacing = 4.sp)
+                        if (convoy?.isPinProtected == true) {
+                            Text(strings.pinBadge(convoy.pinCode), color = p.amberTactical, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                        }
+                    } else if (convoy != null) {
+                        Text(
+                            text = WifiDirectMeshTransport.deriveNetworkName(convoy.convoyId),
+                            color = p.accentSilver,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
                     }
                     if (qrBitmap != null) {
                         Image(

@@ -32,7 +32,7 @@ import id.touring.ridermesh.audio.FullDuplexAudioController
 import id.touring.ridermesh.mesh.BleL2capBridge
 import id.touring.ridermesh.mesh.MeshPacket
 import id.touring.ridermesh.mesh.MeshRouter
-import id.touring.ridermesh.mesh.NearbyMeshTransport
+import id.touring.ridermesh.mesh.WifiDirectMeshTransport
 import id.touring.ridermesh.model.ActionNoticeBanner
 import id.touring.ridermesh.model.ConvoyConfig
 import id.touring.ridermesh.model.ConvoyWaypoint
@@ -114,6 +114,7 @@ class MeshIntercomService : Service() {
         const val EXTRA_CONVOY_NAME = "extra_convoy_name"
         const val EXTRA_CONVOY_PIN = "extra_convoy_pin"
         const val EXTRA_IS_CREATOR = "extra_is_creator"
+        const val EXTRA_PREFER_JOIN_FIRST = "extra_prefer_join_first"
 
         private val _uiState = MutableStateFlow(RideSessionUiState())
         val uiState: StateFlow<RideSessionUiState> = _uiState.asStateFlow()
@@ -128,6 +129,7 @@ class MeshIntercomService : Service() {
                 putExtra(EXTRA_CONVOY_NAME, config.convoyName)
                 putExtra(EXTRA_CONVOY_PIN, config.pinCode)
                 putExtra(EXTRA_IS_CREATOR, config.isCreator)
+                putExtra(EXTRA_PREFER_JOIN_FIRST, config.preferJoinExistingFirst)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
@@ -218,7 +220,7 @@ class MeshIntercomService : Service() {
     private lateinit var prefs: RiderPreferences
     private lateinit var audioController: FullDuplexAudioController
     private lateinit var meshRouter: MeshRouter
-    private lateinit var meshTransport: NearbyMeshTransport
+    private lateinit var meshTransport: WifiDirectMeshTransport
     private lateinit var bleBridge: BleL2capBridge
     private lateinit var mqttRelay: EncryptedMqttRelayTransport
     private lateinit var locationEngine: ConvoyLocationEngine
@@ -277,9 +279,9 @@ class MeshIntercomService : Service() {
             rawLocalNodeId = prefs.nodeId,
             sendToDirectEndpoints = { targets, bytes ->
                 val bleTargets = targets.filter { it.startsWith(BleL2capBridge.ENDPOINT_PREFIX) }.toSet()
-                val nearbyTargets = targets.filterNot { it.startsWith(BleL2capBridge.ENDPOINT_PREFIX) }.toSet()
-                if (nearbyTargets.isNotEmpty()) {
-                    meshTransport.sendBytesToEndpoints(nearbyTargets, bytes)
+                val wifiDirectTargets = targets.filterNot { it.startsWith(BleL2capBridge.ENDPOINT_PREFIX) }.toSet()
+                if (wifiDirectTargets.isNotEmpty()) {
+                    meshTransport.sendBytesToEndpoints(wifiDirectTargets, bytes)
                 }
                 if (bleTargets.isNotEmpty()) {
                     bleBridge.sendBytesToEndpoints(bleTargets, bytes)
@@ -330,7 +332,7 @@ class MeshIntercomService : Service() {
                 )
                 vibrateNotice()
                 audioController.announceRiderCue(
-                    spokenText = "${wp.senderName}: $label",
+                    spokenText = s.ttsPinFrom(wp.senderName, label),
                     risingTone = !wp.category.isHazard
                 )
             },
@@ -405,9 +407,9 @@ class MeshIntercomService : Service() {
             isEnabled = prefs.crashDetectionEnabled
         }
 
-        meshTransport = NearbyMeshTransport(
+        meshTransport = WifiDirectMeshTransport(
             context = this,
-            localNodeId = prefs.nodeId,
+            rawLocalNodeId = prefs.nodeId,
             onPeerConnected = { epId, peerNodeId, peerName ->
                 meshRouter.onDirectEndpointConnected(epId, peerNodeId, peerName)
                 sendImmediateHeartbeat()
@@ -459,8 +461,15 @@ class MeshIntercomService : Service() {
                 val name = intent.getStringExtra(EXTRA_CONVOY_NAME)?.ifBlank { "Touring" } ?: "Touring"
                 val pin = intent.getStringExtra(EXTRA_CONVOY_PIN) ?: ""
                 val isCreator = intent.getBooleanExtra(EXTRA_IS_CREATOR, false)
-                val config = ConvoyConfig(convoyId = id, convoyName = name, pinCode = pin, isCreator = isCreator)
-                prefs.saveLastConvoy(config)
+                val preferJoinFirst = intent.getBooleanExtra(EXTRA_PREFER_JOIN_FIRST, false)
+                val config = ConvoyConfig(
+                    convoyId = id,
+                    convoyName = name,
+                    pinCode = pin,
+                    isCreator = isCreator,
+                    preferJoinExistingFirst = preferJoinFirst
+                )
+                prefs.saveLastConvoy(config.copy(preferJoinExistingFirst = false))
                 beginActiveRideSession(config)
             }
             ACTION_TOGGLE_MUTE -> handleToggleMute()

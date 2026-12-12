@@ -1,5 +1,8 @@
 package id.touring.ridermesh.ui
 
+import android.app.Activity
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -40,6 +43,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -47,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -89,10 +94,31 @@ fun AuthAndRegistrationScreen(
     onClearAuthFeedback: () -> Unit,
     onCancelOtp: () -> Unit,
     onContinueGuestOffline: () -> Unit,
-    onSaveRegistration: (name: String, bike: String, bloodType: String, emergencyContact: String) -> Unit
+    onSaveRegistration: (name: String, bike: String, bloodType: String, emergencyContact: String) -> Unit,
+    canReturnToLobby: Boolean = false,
+    onReturnToLobby: () -> Unit = {}
 ) {
     val p = LocalRiderPalette.current
+    val context = LocalContext.current
     var isSignUpMode by remember { mutableStateOf(false) }
+    var lastBackPressMs by remember { mutableLongStateOf(0L) }
+
+    BackHandler {
+        when {
+            awaitingOtpForEmail != null -> onCancelOtp()
+            isSignedIn && canReturnToLobby -> onReturnToLobby()
+            !isSignedIn && isSignUpMode -> isSignUpMode = false
+            else -> {
+                val now = System.currentTimeMillis()
+                if (now - lastBackPressMs <= 2_200L) {
+                    (context as? Activity)?.finish()
+                } else {
+                    lastBackPressMs = now
+                    Toast.makeText(context, strings.backPressExitHint, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
     var emailInput by remember { mutableStateOf(verifiedEmail) }
     var passwordInput by remember { mutableStateOf("") }
     var otpInput by remember { mutableStateOf("") }

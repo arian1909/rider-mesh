@@ -48,6 +48,8 @@
     </array>
     <key>NSMicrophoneUsageDescription</key>
     <string>KONVOX needs microphone access for 2-way open-mic touring intercom with automatic wind noise reduction.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>KONVOX needs camera access to scan a teammate's convoy QR code offline.</string>
     <key>NSBluetoothAlwaysUsageDescription</key>
     <string>KONVOX uses Bluetooth LE to bridge offline voice mesh between iPhone and Android riders and route audio to AirPods/TWS.</string>
     <key>NSBluetoothPeripheralUsageDescription</key>
@@ -62,6 +64,7 @@
     <string>KONVOX uses motion sensors to detect severe motorcycle impacts for automated crash SOS protection.</string>
     <key>NSBonjourServices</key>
     <array>
+        <string>_konvox-v2._udp</string>
         <string>_ridermesh-mc._tcp</string>
         <string>_ridermesh-mc._udp</string>
     </array>

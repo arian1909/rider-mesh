@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -247,7 +248,9 @@ class MainActivity : ComponentActivity() {
                                 onContinueGuestOffline = { viewModel.continueAsOfflineGuest() },
                                 onSaveRegistration = { n, b, blood, emerg ->
                                     viewModel.saveRegistrationForm(n, b, blood, emerg)
-                                }
+                                },
+                                canReturnToLobby = viewModel.canCancelEditRegistration(),
+                                onReturnToLobby = { viewModel.cancelEditRegistration() }
                             )
                         }
 
@@ -318,12 +321,14 @@ class MainActivity : ComponentActivity() {
                                 onSignOut = { viewModel.signOutAccount() },
                                 onToggleMicTest = { viewModel.toggleLobbyMicPreview() },
                                 onCreateConvoy = { name, pin -> viewModel.createAndStartConvoy(name, pin) },
-                                onJoinConvoy = { config -> viewModel.joinConvoy(config) }
+                                onJoinConvoy = { config -> viewModel.joinConvoy(config) },
+                                onRefreshScan = { viewModel.refreshPassiveLobbyDiscovery() }
                             )
                         }
                     }
 
                     if (showGuideDialog) {
+                        BackHandler { showGuideDialog = false }
                         TouringGuideDialog(
                             strings = strings,
                             language = language,

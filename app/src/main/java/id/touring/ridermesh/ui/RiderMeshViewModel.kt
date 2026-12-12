@@ -7,11 +7,6 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.google.android.gms.nearby.Nearby
-import com.google.android.gms.nearby.connection.DiscoveredEndpointInfo
-import com.google.android.gms.nearby.connection.DiscoveryOptions
-import com.google.android.gms.nearby.connection.EndpointDiscoveryCallback
-import com.google.android.gms.nearby.connection.Strategy
 import id.touring.ridermesh.audio.ActiveAudioGear
 import id.touring.ridermesh.audio.AudioDeviceRouter
 import id.touring.ridermesh.audio.MotorcycleDspProcessor
@@ -20,7 +15,7 @@ import id.touring.ridermesh.auth.AuthSession
 import id.touring.ridermesh.auth.RiderRegistrationProfile
 import id.touring.ridermesh.auth.SupabaseAuthClient
 import id.touring.ridermesh.mesh.BleL2capBridge
-import id.touring.ridermesh.mesh.NearbyMeshTransport
+import id.touring.ridermesh.mesh.WifiDirectMeshTransport
 import id.touring.ridermesh.model.ConvoyConfig
 import id.touring.ridermesh.model.DiscoveredConvoy
 import id.touring.ridermesh.model.QuickAlertType
@@ -49,7 +44,6 @@ import org.maplibre.android.offline.OfflineRegion
 import org.maplibre.android.offline.OfflineRegionError
 import org.maplibre.android.offline.OfflineRegionStatus
 import org.maplibre.android.offline.OfflineTilePyramidRegionDefinition
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.random.Random
 
 class RiderMeshViewModel(application: Application) : AndroidViewModel(application) {
@@ -158,11 +152,15 @@ class RiderMeshViewModel(application: Application) : AndroidViewModel(applicatio
     private val _isLobbyScanning = MutableStateFlow(false)
 
     private var micPreviewJob: Job? = null
-    private val lobbySeenMap = ConcurrentHashMap<String, DiscoveredConvoy>()
-    private val connectionsClient by lazy { Nearby.getConnectionsClient(appContext) }
+    private val lobbyWifiDirect by lazy { WifiDirectMeshTransport(appContext, prefs.nodeId) }
     private val lobbyBleBridge by lazy { BleL2capBridge(appContext, prefs.nodeId) }
 
     init {
+        viewModelScope.launch {
+            lobbyWifiDirect.discoveredConvoys.collect {
+                publishLobbyConvoys()
+            }
+        }
         viewModelScope.launch {
             lobbyBleBridge.discoveredConvoys.collect {
                 publishLobbyConvoys()
@@ -171,31 +169,6 @@ class RiderMeshViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch(Dispatchers.IO) {
             val googleOk = SupabaseAuthClient.isGoogleProviderEnabled()
             _googleProviderEnabled.value = googleOk
-        }
-    }
-
-    private val lobbyDiscoveryCallback = object : EndpointDiscoveryCallback() {
-        override fun onEndpointFound(endpointId: String, info: DiscoveredEndpointInfo) {
-            val parts = info.endpointName.split("|")
-            if (parts.size >= 7 && parts[0] == "RM1") {
-                val peerNodeId = parts[2]
-                if (peerNodeId.equals(prefs.nodeId, ignoreCase = true)) return
-                val convoy = DiscoveredConvoy(
-                    convoyId = parts[1].uppercase(),
-                    convoyName = parts[5].ifBlank { "Touring" },
-                    sampleRiderName = parts[6].ifBlank { "Rider" },
-                    pinVerifier = parts[3],
-                    requiresPin = parts[4] == "1",
-                    lastSeenMs = System.currentTimeMillis()
-                )
-                lobbySeenMap[endpointId] = convoy
-                publishLobbyConvoys()
-            }
-        }
-
-        override fun onEndpointLost(endpointId: String) {
-            lobbySeenMap.remove(endpointId)
-            publishLobbyConvoys()
         }
     }
 
@@ -382,6 +355,14 @@ class RiderMeshViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun openEditRegistration() {
         _hasCompletedRegistration.value = false
+    }
+
+    fun canCancelEditRegistration(): Boolean = prefs.hasCompletedRegistration
+
+    fun cancelEditRegistration() {
+        if (prefs.hasCompletedRegistration) {
+            _hasCompletedRegistration.value = true
+        }
     }
 
     fun signOutAccount() {
@@ -585,30 +566,24 @@ class RiderMeshViewModel(application: Application) : AndroidViewModel(applicatio
         if (sessionState.value.isRideActive || _isLobbyScanning.value) return
         if (!_readiness.value.canStartMeshMinimum) return
 
-        val options = DiscoveryOptions.Builder()
-            .setStrategy(Strategy.P2P_CLUSTER)
-            .build()
-
         _isLobbyScanning.value = true
         lobbyBleBridge.startPassiveLobbyScan()
-        connectionsClient.startDiscovery(
-            NearbyMeshTransport.SERVICE_ID,
-            lobbyDiscoveryCallback,
-            options
-        ).addOnFailureListener {
-            _isLobbyScanning.value = false
-        }
+        lobbyWifiDirect.startPassiveLobbyScan()
+    }
+
+    fun refreshPassiveLobbyDiscovery() {
+        if (sessionState.value.isRideActive) return
+        if (!_readiness.value.canStartMeshMinimum) return
+        _isLobbyScanning.value = true
+        lobbyBleBridge.refreshPassiveLobbyScan()
+        lobbyWifiDirect.refreshLobbyScan()
+        publishLobbyConvoys()
     }
 
     fun stopPassiveLobbyDiscovery() {
         lobbyBleBridge.stopPassiveLobbyScan()
-        if (!_isLobbyScanning.value) return
-        try {
-            connectionsClient.stopDiscovery()
-        } catch (_: Exception) {
-        }
+        lobbyWifiDirect.stopPassiveLobbyScan()
         _isLobbyScanning.value = false
-        lobbySeenMap.clear()
         _lobbyDiscoveredConvoys.value = emptyList()
     }
 
@@ -739,7 +714,7 @@ class RiderMeshViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private fun publishLobbyConvoys() {
-        val combined = lobbySeenMap.values.toList() + lobbyBleBridge.discoveredConvoys.value
+        val combined = lobbyWifiDirect.discoveredConvoys.value + lobbyBleBridge.discoveredConvoys.value
         val deduplicated = combined
             .groupBy { it.convoyId }
             .map { (_, items) ->
@@ -756,6 +731,7 @@ class RiderMeshViewModel(application: Application) : AndroidViewModel(applicatio
         stopLobbyMicPreview()
         stopPassiveLobbyDiscovery()
         tileCacheManager.destroy()
+        lobbyWifiDirect.destroy()
         lobbyBleBridge.destroy()
         lobbyAudioRouter.destroy()
         super.onCleared()

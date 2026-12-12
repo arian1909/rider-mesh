@@ -8,6 +8,7 @@ struct HomeLobbyView: View {
     @State private var showEditProfile = false
     @State private var showCreateConvoy = false
     @State private var showManualJoin = false
+    @State private var showQrScanner = false
     @State private var pinTarget: DiscoveredConvoy?
 
     @State private var nameInput = ""
@@ -122,6 +123,17 @@ struct HomeLobbyView: View {
         .sheet(isPresented: $showEditProfile) { editProfileSheet }
         .sheet(isPresented: $showCreateConvoy) { createConvoySheet }
         .sheet(isPresented: $showManualJoin) { manualJoinSheet }
+        .sheet(isPresented: $showQrScanner) {
+            QrScannerSheet(
+                strings: s,
+                palette: palette,
+                onScannedConvoy: { cfg in
+                    showQrScanner = false
+                    viewModel.startConvoy(cfg)
+                },
+                onDismiss: { showQrScanner = false }
+            )
+        }
         .sheet(item: $pinTarget) { target in pinPromptSheet(for: target) }
     }
 
@@ -317,23 +329,55 @@ struct HomeLobbyView: View {
                         .lineLimit(2)
                 }
                 Spacer()
-                Button {
-                    manualCodeInput = ""
-                    manualPinInput = ""
-                    showManualJoin = true
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "key.fill").font(.caption2)
-                        Text(s.enterCodeBtn).font(.caption.bold())
+                HStack(spacing: 6) {
+                    Button {
+                        viewModel.refreshPassiveLobbyDiscovery()
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.caption.bold())
+                            .foregroundColor(palette.accentSilver)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 7)
+                            .background(palette.cardElevated)
+                            .cornerRadius(10)
+                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.cardBorder, lineWidth: 1))
                     }
-                    .foregroundColor(palette.textPrimary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(palette.cardElevated)
-                    .cornerRadius(10)
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.cardBorder, lineWidth: 1))
+                    .accessibilityLabel(s.refreshBtn)
+
+                    Button {
+                        showQrScanner = true
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "qrcode.viewfinder").font(.caption2)
+                            Text(s.scanQrBtn).font(.caption.bold())
+                        }
+                        .foregroundColor(palette.textPrimary)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 7)
+                        .background(palette.cardElevated)
+                        .cornerRadius(10)
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.cardBorder, lineWidth: 1))
+                    }
+                    .fixedSize()
+
+                    Button {
+                        manualCodeInput = ""
+                        manualPinInput = ""
+                        showManualJoin = true
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "key.fill").font(.caption2)
+                            Text(s.enterCodeBtn).font(.caption.bold())
+                        }
+                        .foregroundColor(palette.textPrimary)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 7)
+                        .background(palette.cardElevated)
+                        .cornerRadius(10)
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.cardBorder, lineWidth: 1))
+                    }
+                    .fixedSize()
                 }
-                .fixedSize()
             }
 
             if viewModel.discoveredConvoys.isEmpty {

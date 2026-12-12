@@ -78,6 +78,31 @@ class AudioDspAndCodecTest {
         assertTrue("Mixed full-duplex audio should contain audible signal", mixedEnergy > 0.005)
     }
 
+    @Test
+    fun opusInbandFecRecoversSingleDroppedFrameBeforeConsumingNextFrame() {
+        val opus = OpusCodecEngine()
+        val speech = ShortArray(OpusCodecEngine.FRAME_SAMPLES) { i ->
+            (sin(2.0 * PI * 700.0 * i / 16000.0) * 10000.0).toInt().toShort()
+        }
+        val f1 = opus.encodeFrame(speech)
+        val f2 = opus.encodeFrame(speech)
+        val f3 = opus.encodeFrame(speech)
+
+        // Deliver seq 1, drop seq 2, deliver seq 3
+        opus.pushIncomingFrame("aaaa1111", 1, f1)
+        val out = ShortArray(OpusCodecEngine.FRAME_SAMPLES)
+        assertTrue(opus.mixNextPlayoutFrame(out))
+
+        opus.pushIncomingFrame("aaaa1111", 3, f3)
+        // First tick should recover seq 2 via Inband FEC without popping seq 3
+        assertTrue(opus.mixNextPlayoutFrame(out))
+        // Second tick should still play queued seq 3 normally
+        assertTrue(opus.mixNextPlayoutFrame(out))
+        val recoveredEnergy = out.map { (it / 32768f) * (it / 32768f) }.average()
+        assertTrue("Expected audible signal from FEC + frame 3, got $recoveredEnergy", recoveredEnergy > 0.002)
+        assertTrue(f2.isNotEmpty())
+    }
+
     private fun rmsRange(arr: FloatArray, from: Int, to: Int): Float {
         var sum = 0.0
         for (i in from until to) {

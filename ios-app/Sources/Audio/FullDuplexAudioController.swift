@@ -186,11 +186,21 @@ final class FullDuplexAudioController: ObservableObject {
         guard isVoiceAlertsFlag, !isPausedForCall else { return }
         let utterance = AVSpeechUtterance(string: text)
         let preferredPrefix = currentLanguage == .indonesian ? "id" : "en"
-        let voice = AVSpeechSynthesisVoice(language: currentLanguage == .indonesian ? "id-ID" : "en-US")
-            ?? AVSpeechSynthesisVoice.speechVoices().first { $0.language.lowercased().hasPrefix(preferredPrefix) }
+        let matchingVoices = AVSpeechSynthesisVoice.speechVoices().filter {
+            $0.language.lowercased().hasPrefix(preferredPrefix)
+        }
+        let bestVoice = matchingVoices.sorted { lhs, rhs in
+            if lhs.quality.rawValue != rhs.quality.rawValue {
+                return lhs.quality.rawValue > rhs.quality.rawValue
+            }
+            return lhs.language.lowercased() == (preferredPrefix == "id" ? "id-id" : "en-us")
+        }.first
+        let voice = bestVoice
+            ?? AVSpeechSynthesisVoice(language: currentLanguage == .indonesian ? "id-ID" : "en-US")
             ?? AVSpeechSynthesisVoice(language: "en-US")
         utterance.voice = voice
-        utterance.rate = 0.51
+        utterance.rate = 0.49
+        utterance.pitchMultiplier = 0.98
         utterance.volume = 0.96
         DispatchQueue.main.async {
             self.speechSynth.usesApplicationAudioSession = true

@@ -105,23 +105,48 @@ class OpusCodecEngine {
                     return@synchronized
                 }
 
-                val nextFrame = stream.queue.removeFirstOrNull()
-                if (nextFrame != null) {
-                    try {
-                        stream.decoder.decode(
-                            nextFrame.opusBytes,
-                            0,
-                            nextFrame.opusBytes.size,
-                            stream.decodeScratch,
-                            0,
-                            FRAME_SAMPLES,
-                            false
-                        )
-                        stream.lastPlayedSeq = nextFrame.seqNum
-                        stream.consecutivePlcFrames = 0
-                        contributed = true
-                    } catch (_: Exception) {
-                        contributed = false
+                val peekFrame = stream.queue.firstOrNull()
+                if (peekFrame != null) {
+                    val expectedNext = if (stream.lastPlayedSeq >= 0) (stream.lastPlayedSeq + 1) and 0xFFFF else peekFrame.seqNum
+                    val seqGap = if (stream.lastPlayedSeq >= 0) (((peekFrame.seqNum - expectedNext) shl 16) shr 16) else 0
+                    if (seqGap == 1) {
+                        // Recover single dropped frame using Inband LBRR FEC carried inside peekFrame without popping it!
+                        try {
+                            stream.decoder.decode(
+                                peekFrame.opusBytes,
+                                0,
+                                peekFrame.opusBytes.size,
+                                stream.decodeScratch,
+                                0,
+                                FRAME_SAMPLES,
+                                true
+                            )
+                            stream.lastPlayedSeq = expectedNext
+                            stream.consecutivePlcFrames = 0
+                            contributed = true
+                        } catch (_: Exception) {
+                            contributed = false
+                        }
+                    } else {
+                        val nextFrame = stream.queue.removeFirstOrNull()
+                        if (nextFrame != null) {
+                            try {
+                                stream.decoder.decode(
+                                    nextFrame.opusBytes,
+                                    0,
+                                    nextFrame.opusBytes.size,
+                                    stream.decodeScratch,
+                                    0,
+                                    FRAME_SAMPLES,
+                                    false
+                                )
+                                stream.lastPlayedSeq = nextFrame.seqNum
+                                stream.consecutivePlcFrames = 0
+                                contributed = true
+                            } catch (_: Exception) {
+                                contributed = false
+                            }
+                        }
                     }
                 } else if (stream.lastPlayedSeq >= 0 && stream.consecutivePlcFrames < 2 &&
                     now - stream.lastPacketReceivedMs < 80L

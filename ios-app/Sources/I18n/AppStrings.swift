@@ -64,6 +64,11 @@ struct AppStrings {
     let nearbyConvoysTitle: String
     let nearbyConvoysSub: String
     let enterCodeBtn: String
+    let refreshBtn: String
+    let scanQrBtn: String
+    let scanQrTitle: String
+    let scanQrHint: String
+    let scanQrPermHint: String
     let scanningNearby: String
     let riderPrefix: String
     let codePrefix: String
@@ -229,6 +234,7 @@ struct AppStrings {
     let ttsHazardNearby: (String, String, Int) -> String
     let ttsCrashIncoming: (String) -> String
     let ttsStatusUpdate: (String, String) -> String
+    let ttsPinFrom: (String, String) -> String
 
     static let indonesian = AppStrings(
         appTagline: "Interkom Touring Hybrid • Suara 100% Offline Mesh",
@@ -263,6 +269,11 @@ struct AppStrings {
         nearbyConvoysTitle: "Rombongan Aktif di Sekitar",
         nearbyConvoysSub: "Otomatis mendeteksi rombongan iPhone & Android",
         enterCodeBtn: "Kode",
+        refreshBtn: "Segarkan",
+        scanQrBtn: "QR",
+        scanQrTitle: "Scan QR Rombongan",
+        scanQrHint: "Arahkan kamera ke QR KONVOX di HP teman untuk langsung bergabung.",
+        scanQrPermHint: "Izinkan akses kamera untuk memindai QR rombongan teman.",
         scanningNearby: "Memindai sinyal rombongan teman di sekitar...",
         riderPrefix: "Rider",
         codePrefix: "Kode",
@@ -329,19 +340,19 @@ struct AppStrings {
         guideSubtitle: "Suara 100% Offline Mesh • Peta & SOS Hybrid Lintas OS",
         guideStep1Title: "Sambung AirPods / TWS ke iPhone Sendiri",
         guideStep1Body: "Bebas campur alat! Pengguna AirPods, TWS, headset kabel, atau interkom BT cukup koneksi ke HP masing-masing.",
-        guideStep2Title: "Hybrid Mesh + Encrypted Relay",
-        guideStep2Body: "Suara ngobrol berjalan 100% offline via Wi-Fi Mesh + BLE L2CAP. Peta GPS, status, & SOS terhubung ganda lewat relay terenkripsi saat ada sinyal.",
-        guideStep3Title: "Bebas Tukar Posisi & Pin Bahaya GPS",
-        guideStep3Body: "Urutan barisan bebas berubah-ubah. Menekan Awas Bahaya menaruh pin koordinat GPS dan memberi peringatan suara bagi motor di belakang.",
+        guideStep2Title: "Wi-Fi AWDL + BLE & Opsional Wi-Fi 5GHz",
+        guideStep2Body: "Sesama iPhone memakai AWDL Network.framework 5 GHz (0 Bluetooth). iPhone ↔ Android terhubung lewat BLE 5.0 L2CAP atau scan QR Wi-Fi 5GHz Android dari kamera iPhone.",
+        guideStep3Title: "Scan QR, Segarkan Radar & Tukar Posisi",
+        guideStep3Body: "Urutan barisan bebas bertukar; gabung cepat lewat tombol QR, Segarkan daftar sekitar, atau Kode Room. Menekan Awas Bahaya memperingatkan motor di belakang.",
         guideStep4Title: "Saran Posisi HP Saat Riding",
-        guideStep4Body: "Taruh iPhone di holder stang atau saku jaket depan agar sinyal mesh dan sensor GPS lebih akurat.",
+        guideStep4Body: "Taruh iPhone di holder stang atau saku jaket depan agar sinyal Wi-Fi mesh, BLE, dan sensor GPS lebih akurat.",
         guideGotItBtn: "Siap, Mengerti!",
-        ttsJoined: { name in "\(name) bergabung" },
-        ttsOutOfRange: { name in "\(name) keluar jangkauan" },
-        ttsRejoined: { name in "\(name) tersambung kembali" },
-        ttsQuickAlertFrom: { sender, msg in "Pesan dari \(sender), \(msg)" },
-        ttsOutgoingConfirm: { msg in "Mengirim \(msg)" },
-        ttsPinDropped: { cat in "Pin \(cat) ditambahkan di peta" },
+        ttsJoined: { name in "\(name) baru saja bergabung ke rombongan" },
+        ttsOutOfRange: { name in "Sinyal \(name) di luar jangkauan" },
+        ttsRejoined: { name in "\(name) kembali tersambung" },
+        ttsQuickAlertFrom: { sender, msg in "Perhatian dari \(sender), \(msg)" },
+        ttsOutgoingConfirm: { msg in "Siap, mengirim info \(msg)" },
+        ttsPinDropped: { cat in "Pin \(cat) ditandai di peta" },
         noticeSentTitle: { title in "Terkirim ke Rombongan: \(title)" },
         noticePinAddedTitle: { cat in "Pin Ditambahkan: \(cat)" },
         noticePinReceivedTitle: { sender, cat in "Pin dari \(sender): \(cat)" },
@@ -420,9 +431,10 @@ struct AppStrings {
         sosActiveBannerTitle: { sender in "DARURAT SOS DARI \(sender.uppercased())" },
         sosActiveBannerSub: { dist, speed, med in "\(dist) • Kec. awal \(speed) km/j\(med)" },
         sosDismissBtn: "Tandai Ditangani",
-        ttsHazardNearby: { sender, cat, meters in "Peringatan \(cat) dari \(sender), \(meters) meter di depan" },
-        ttsCrashIncoming: { sender in "Peringatan darurat S O S dari \(sender)! Segera cek peta konvoi" },
-        ttsStatusUpdate: { sender, status in "Info dari \(sender), \(status)" }
+        ttsHazardNearby: { sender, cat, meters in "Hati-hati, ada info \(cat) dari \(sender), sekitar \(meters) meter di depan" },
+        ttsCrashIncoming: { sender in "Darurat! Sinyal S O S dari \(sender). Segera periksa peta konvoi" },
+        ttsStatusUpdate: { sender, status in "Info dari \(sender), \(status)" },
+        ttsPinFrom: { sender, label in "\(sender) menandai \(label) di peta" }
     )
 
     static let english = AppStrings(
@@ -458,6 +470,11 @@ struct AppStrings {
         nearbyConvoysTitle: "Nearby Active Convoys",
         nearbyConvoysSub: "Auto-discovers nearby iPhone & Android convoys",
         enterCodeBtn: "Code",
+        refreshBtn: "Refresh",
+        scanQrBtn: "QR",
+        scanQrTitle: "Scan Convoy QR",
+        scanQrHint: "Point your camera at your friend's KONVOX QR to join immediately.",
+        scanQrPermHint: "Allow camera access to scan your friend's convoy QR code.",
         scanningNearby: "Scanning for nearby rider convoys...",
         riderPrefix: "Rider",
         codePrefix: "Code",
@@ -524,19 +541,19 @@ struct AppStrings {
         guideSubtitle: "100% Offline Voice Mesh • Hybrid Map & Crash SOS",
         guideStep1Title: "Pair Any Headset to Your Own iPhone",
         guideStep1Body: "Mix gear freely! AirPods, TWS earbuds, wired headsets, or Bluetooth helmet intercoms pair only to each rider's own phone.",
-        guideStep2Title: "Hybrid Mesh + Encrypted Relay",
-        guideStep2Body: "Voice runs 100% offline over Wi-Fi Mesh + BLE L2CAP. Live GPS pins, status, and SOS auto-extend via encrypted relays when data exists.",
-        guideStep3Title: "Overtake Freely & GPS Hazard Pins",
-        guideStep3Body: "Swap positions anytime. Tapping Hazard Ahead pins exact GPS coordinates and alerts trailing riders within 85 meters.",
+        guideStep2Title: "5 GHz AWDL + BLE & Optional Wi-Fi Bridge",
+        guideStep2Body: "iPhone ↔ iPhone uses low-latency AWDL Network.framework UDP. iPhone ↔ Android bridges via BLE 5.0 L2CAP or by scanning the Road Captain's 5 GHz Wi-Fi QR from Camera.",
+        guideStep3Title: "QR Join, Radar Refresh & Pack Overtaking",
+        guideStep3Body: "Swap positions anytime; join via QR Scan, Refresh radar, or Room Code. Hazard Ahead pins GPS coordinates and alerts trailing riders within 85m.",
         guideStep4Title: "Best Phone Placement",
         guideStep4Body: "Mount your iPhone on the handlebar or front jacket pocket for maximum wireless range.",
         guideGotItBtn: "Got It, Let's Ride!",
-        ttsJoined: { name in "\(name) joined" },
-        ttsOutOfRange: { name in "\(name) is out of range" },
-        ttsRejoined: { name in "\(name) reconnected" },
-        ttsQuickAlertFrom: { sender, msg in "Alert from \(sender), \(msg)" },
-        ttsOutgoingConfirm: { msg in "Sending \(msg)" },
-        ttsPinDropped: { cat in "\(cat) pinned on map" },
+        ttsJoined: { name in "\(name) just joined the convoy" },
+        ttsOutOfRange: { name in "\(name) moved out of range" },
+        ttsRejoined: { name in "\(name) is back online" },
+        ttsQuickAlertFrom: { sender, msg in "Heads up from \(sender), \(msg)" },
+        ttsOutgoingConfirm: { msg in "Got it, sending \(msg)" },
+        ttsPinDropped: { cat in "Pinned \(cat) on the map" },
         noticeSentTitle: { title in "Broadcast to Convoy: \(title)" },
         noticePinAddedTitle: { cat in "Pin Dropped: \(cat)" },
         noticePinReceivedTitle: { sender, cat in "Pin from \(sender): \(cat)" },
@@ -615,9 +632,10 @@ struct AppStrings {
         sosActiveBannerTitle: { sender in "EMERGENCY SOS FROM \(sender.uppercased())" },
         sosActiveBannerSub: { dist, speed, med in "\(dist) • Pre-impact \(speed) km/h\(med)" },
         sosDismissBtn: "Acknowledge",
-        ttsHazardNearby: { sender, cat, meters in "Warning: \(cat) pinned by \(sender), \(meters) meters ahead" },
-        ttsCrashIncoming: { sender in "Emergency S O S alert from \(sender)! Check your convoy map immediately" },
-        ttsStatusUpdate: { sender, status in "Status from \(sender), \(status)" }
+        ttsHazardNearby: { sender, cat, meters in "Heads up, \(cat) spotted by \(sender), about \(meters) meters ahead" },
+        ttsCrashIncoming: { sender in "Emergency S O S alert from \(sender)! Check your convoy map right away" },
+        ttsStatusUpdate: { sender, status in "Update from \(sender), \(status)" },
+        ttsPinFrom: { sender, label in "\(sender) pinned \(label) on the map" }
     )
 
     static func forLanguage(_ language: AppLanguage) -> AppStrings {

@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.OutputStream
+import java.util.PriorityQueue
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -65,6 +66,8 @@ class BleL2capBridge(
         const val ENDPOINT_PREFIX = "ble:"
         const val MAX_CROSS_OS_BRIDGES = 2
         private const val META_PREFIX = "RM1"
+        private const val LINK_STALE_TIMEOUT_MS = 12_000L
+        private const val MAX_SEND_QUEUE_SIZE = 12
     }
 
     private data class RemoteMeta(
@@ -80,14 +83,31 @@ class BleL2capBridge(
         val lastSeenMs: Long
     )
 
+    private data class QueuedOutgoingFrame(
+        val priority: Int,
+        val enqueuedMs: Long,
+        val seqNum: Long,
+        val framedBytes: ByteArray
+    ) : Comparable<QueuedOutgoingFrame> {
+        override fun compareTo(other: QueuedOutgoingFrame): Int {
+            val byPrio = priority.compareTo(other.priority)
+            return if (byPrio != 0) byPrio else seqNum.compareTo(other.seqNum)
+        }
+    }
+
     private class ActiveBridgeLink(
         val endpointId: String,
         val peerNodeId: String,
         val socket: BluetoothSocket,
         val outputStream: OutputStream,
-        val readerJob: Job
+        val readerJob: Job,
+        var writerJob: Job? = null
     ) {
-        val writeLock = Any()
+        val queueLock = Any()
+        val sendQueue = PriorityQueue<QueuedOutgoingFrame>()
+        @Volatile
+        var lastRxMs: Long = System.currentTimeMillis()
+        var nextQueueSeq: Long = 0L
     }
 
     private val appContext = context.applicationContext
@@ -105,6 +125,7 @@ class BleL2capBridge(
     private var advertiser: BluetoothLeAdvertiser? = null
     private var scanner: BluetoothLeScanner? = null
     private var isScanning = false
+    private var scanModeHighDuty = false
     private var isAdvertising = false
     private var watchdogJob: Job? = null
 
@@ -176,6 +197,14 @@ class BleL2capBridge(
     }
 
     @SuppressLint("MissingPermission")
+    fun refreshPassiveLobbyScan() {
+        if (activeConvoy != null) return
+        if (!isL2capSupported || btAdapter?.isEnabled != true) return
+        stopBleScan()
+        startBleScan()
+    }
+
+    @SuppressLint("MissingPermission")
     fun stopPassiveLobbyScan() {
         if (activeConvoy != null) return
         stopBleScan()
@@ -218,17 +247,32 @@ class BleL2capBridge(
     fun sendBytesToEndpoints(endpointIds: Set<String>, packetBytes: ByteArray) {
         if (endpointIds.isEmpty() || activeLinks.isEmpty()) return
         val framed = L2capFrameCodec.encodeFrame(packetBytes)
+        val pktType = if (packetBytes.size >= 3) packetBytes[2] else MeshPacket.TYPE_HEARTBEAT
+        val rank = MeshPacket.priorityRank(pktType)
+        val now = System.currentTimeMillis()
+
         for (epId in endpointIds) {
             val link = activeLinks[epId] ?: continue
-            scope.launch {
-                try {
-                    synchronized(link.writeLock) {
-                        link.outputStream.write(framed)
-                        link.outputStream.flush()
+            synchronized(link.queueLock) {
+                // Drop stale voice/telemetry if BLE radio backs up instead of lagging seconds behind
+                if (link.sendQueue.size >= MAX_SEND_QUEUE_SIZE) {
+                    if (rank > 2) return@synchronized
+                    val lowest = link.sendQueue.maxByOrNull { it.priority }
+                    if (lowest != null && lowest.priority >= rank) {
+                        link.sendQueue.remove(lowest)
+                    } else {
+                        return@synchronized
                     }
-                } catch (_: Exception) {
-                    teardownLink(link.endpointId)
                 }
+                link.sendQueue.add(
+                    QueuedOutgoingFrame(
+                        priority = rank,
+                        enqueuedMs = now,
+                        seqNum = link.nextQueueSeq++,
+                        framedBytes = framed
+                    )
+                )
+                (link.queueLock as Object).notifyAll()
             }
         }
     }
@@ -316,7 +360,11 @@ class BleL2capBridge(
                 .setIncludeDeviceName(false)
                 .addServiceUuid(ParcelUuid(BRIDGE_SERVICE_UUID))
                 .build()
-            adv.startAdvertising(settings, data, advertiseCallback)
+            val scanResponse = AdvertiseData.Builder()
+                .setIncludeDeviceName(false)
+                .addServiceData(ParcelUuid(BRIDGE_SERVICE_UUID), byteArrayOf('A'.code.toByte()))
+                .build()
+            adv.startAdvertising(settings, data, scanResponse, advertiseCallback)
         } catch (_: SecurityException) {
         } catch (_: Exception) {
         }
@@ -345,8 +393,10 @@ class BleL2capBridge(
                     .setServiceUuid(ParcelUuid(BRIDGE_SERVICE_UUID))
                     .build()
             )
+            val highDuty = activeConvoy != null && activeLinks.isEmpty()
+            scanModeHighDuty = highDuty
             val settings = ScanSettings.Builder()
-                .setScanMode(ScanSettings.SCAN_MODE_LOW_POWER)
+                .setScanMode(if (highDuty) ScanSettings.SCAN_MODE_BALANCED else ScanSettings.SCAN_MODE_LOW_POWER)
                 .build()
             leScanner.startScan(filters, settings, scanCallback)
             isScanning = true
@@ -354,6 +404,16 @@ class BleL2capBridge(
             isScanning = false
         } catch (_: Exception) {
             isScanning = false
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun reapplyScanModeIfNeeded() {
+        if (!isScanning) return
+        val desiredHighDuty = activeConvoy != null && activeLinks.isEmpty()
+        if (desiredHighDuty != scanModeHighDuty) {
+            stopBleScan()
+            startBleScan()
         }
     }
 
@@ -370,6 +430,11 @@ class BleL2capBridge(
 
     @SuppressLint("MissingPermission")
     private fun handleScanResult(result: ScanResult) {
+        // Pure Android peers run over Wi-Fi Direct 5 GHz + UDP; skip BLE GATT probes toward Android
+        val osTag = result.scanRecord?.getServiceData(ParcelUuid(BRIDGE_SERVICE_UUID))
+        if (osTag != null && osTag.isNotEmpty() && osTag[0] == 'A'.code.toByte()) {
+            return
+        }
         val device = result.device ?: return
         val address = device.address ?: return
         val now = System.currentTimeMillis()
@@ -395,6 +460,12 @@ class BleL2capBridge(
                     override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
                         if (newState == BluetoothProfile.STATE_CONNECTED) {
                             try {
+                                gatt.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)
+                                gatt.setPreferredPhy(
+                                    BluetoothDevice.PHY_LE_2M_MASK,
+                                    BluetoothDevice.PHY_LE_2M_MASK,
+                                    BluetoothDevice.PHY_OPTION_NO_PREFERRED
+                                )
                                 gatt.discoverServices()
                             } catch (_: SecurityException) {
                                 gatt.close()
@@ -490,6 +561,8 @@ class BleL2capBridge(
 
         val address = device.address ?: return
         val now = System.currentTimeMillis()
+        // Symmetric tie-breaker: lower nodeId initiates immediately; higher waits 7s grace before fallback dial
+        if (localNodeId > meta.nodeId && now - meta.lastSeenMs < 7_000L) return
         val lastAttempt = connectingAddresses[address] ?: 0L
         if (now - lastAttempt < 8_000L) return
         connectingAddresses[address] = now
@@ -588,6 +661,7 @@ class BleL2capBridge(
                     while (isActive) {
                         val n = input.read(readBuf)
                         if (n <= 0) break
+                        verifiedEndpointId?.let { epId -> activeLinks[epId]?.lastRxMs = System.currentTimeMillis() }
                         decoder.feed(readBuf, n)
                     }
                 } catch (_: Exception) {
@@ -598,13 +672,38 @@ class BleL2capBridge(
 
             val finalEpId = verifiedEndpointId ?: "$ENDPOINT_PREFIX${socket.remoteDevice?.address ?: System.nanoTime()}"
             activeLinks[finalEpId]?.let { old -> closeLinkQuietly(old) }
-            activeLinks[finalEpId] = ActiveBridgeLink(
+            val newLink = ActiveBridgeLink(
                 endpointId = finalEpId,
                 peerNodeId = expectedPeerNodeId ?: "",
                 socket = socket,
                 outputStream = out,
                 readerJob = readerJob
             )
+            val writerJob = scope.launch {
+                try {
+                    while (isActive) {
+                        val nextItem: QueuedOutgoingFrame? = synchronized(newLink.queueLock) {
+                            while (newLink.sendQueue.isEmpty() && isActive) {
+                                (newLink.queueLock as Object).wait(500L)
+                            }
+                            newLink.sendQueue.poll()
+                        }
+                        if (nextItem != null) {
+                            val ageMs = System.currentTimeMillis() - nextItem.enqueuedMs
+                            if (nextItem.priority == 1 && ageMs > 180L) {
+                                continue // Drop expired audio frame instead of causing delayed burst
+                            }
+                            out.write(nextItem.framedBytes)
+                            out.flush()
+                        }
+                    }
+                } catch (_: Exception) {
+                    teardownLink(finalEpId)
+                }
+            }
+            newLink.writerJob = writerJob
+            activeLinks[finalEpId] = newLink
+            reapplyScanModeIfNeeded()
         } catch (_: Exception) {
             try {
                 socket.close()
@@ -621,6 +720,10 @@ class BleL2capBridge(
 
     private fun closeLinkQuietly(link: ActiveBridgeLink) {
         link.readerJob.cancel()
+        link.writerJob?.cancel()
+        synchronized(link.queueLock) {
+            (link.queueLock as Object).notifyAll()
+        }
         try {
             link.socket.close()
         } catch (_: Exception) {
@@ -631,13 +734,18 @@ class BleL2capBridge(
         watchdogJob?.cancel()
         watchdogJob = scope.launch {
             while (isActive && activeConvoy != null) {
-                delay(6_000L)
+                delay(4_000L)
                 if (activeConvoy == null) break
                 val now = System.currentTimeMillis()
+                // Close half-open dead BLE L2CAP sockets quickly so bridge recovers automatically
+                val staleLinks = activeLinks.values.filter { now - it.lastRxMs > LINK_STALE_TIMEOUT_MS }
+                for (stale in staleLinks) {
+                    teardownLink(stale.endpointId)
+                }
                 seenByAddress.entries.removeIf { now - it.value.lastSeenMs > 25_000L }
                 publishDiscoveredConvoys()
                 if (!isAdvertising) startBleAdvertising()
-                if (!isScanning) startBleScan()
+                if (!isScanning) startBleScan() else reapplyScanModeIfNeeded()
             }
         }
     }

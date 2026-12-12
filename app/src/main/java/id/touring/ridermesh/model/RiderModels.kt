@@ -9,7 +9,8 @@ data class ConvoyConfig(
     val convoyId: String,
     val convoyName: String,
     val pinCode: String,
-    val isCreator: Boolean = false
+    val isCreator: Boolean = false,
+    val preferJoinExistingFirst: Boolean = false
 ) {
     val isPinProtected: Boolean get() = pinCode.isNotBlank()
     val pinVerifier: String get() = computePinVerifier(convoyId, pinCode)

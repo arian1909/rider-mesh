@@ -1,5 +1,8 @@
 package id.touring.ridermesh.ui
 
+import android.app.Activity
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -50,7 +53,9 @@ import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Radar
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Tune
@@ -68,6 +73,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -78,6 +84,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -132,13 +139,36 @@ fun HomeLobbyScreen(
     onSignOut: () -> Unit,
     onToggleMicTest: () -> Unit,
     onCreateConvoy: (name: String, pin: String) -> Unit,
-    onJoinConvoy: (ConvoyConfig) -> Unit
+    onJoinConvoy: (ConvoyConfig) -> Unit,
+    onRefreshScan: () -> Unit
 ) {
     val p = LocalRiderPalette.current
+    val context = LocalContext.current
     var showEditProfileDialog by remember { mutableStateOf(false) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var showManualJoinDialog by remember { mutableStateOf(false) }
+    var showQrScannerDialog by remember { mutableStateOf(false) }
     var pinPromptTarget by remember { mutableStateOf<DiscoveredConvoy?>(null) }
+    var lastBackPressMs by remember { mutableLongStateOf(0L) }
+
+    BackHandler {
+        when {
+            pinPromptTarget != null -> pinPromptTarget = null
+            showQrScannerDialog -> showQrScannerDialog = false
+            showManualJoinDialog -> showManualJoinDialog = false
+            showCreateDialog -> showCreateDialog = false
+            showEditProfileDialog -> showEditProfileDialog = false
+            else -> {
+                val now = System.currentTimeMillis()
+                if (now - lastBackPressMs <= 2_200L) {
+                    (context as? Activity)?.finish()
+                } else {
+                    lastBackPressMs = now
+                    Toast.makeText(context, strings.backPressExitHint, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -257,7 +287,8 @@ fun HomeLobbyScreen(
                             if (!readiness.allPermissionsGranted) {
                                 onRequestPermissions()
                             } else {
-                                onJoinConvoy(lastConvoy)
+                                // Check for active group first when rejoining so a returning Road Captain merges cleanly
+                                onJoinConvoy(lastConvoy.copy(preferJoinExistingFirst = true))
                             }
                         },
                     color = p.cardSurface,
@@ -322,6 +353,8 @@ fun HomeLobbyScreen(
                 strings = strings,
                 canScan = readiness.canStartMeshMinimum,
                 discoveredConvoys = discoveredConvoys,
+                onRefreshScan = onRefreshScan,
+                onOpenQrScanner = { showQrScannerDialog = true },
                 onOpenManualCode = { showManualJoinDialog = true },
                 onJoinClicked = { convoy ->
                     if (convoy.requiresPin) {
@@ -564,6 +597,17 @@ fun HomeLobbyScreen(
             }
         )
     }
+
+    if (showQrScannerDialog) {
+        QrScannerDialog(
+            strings = strings,
+            onScannedConvoy = { scannedConfig ->
+                showQrScannerDialog = false
+                onJoinConvoy(scannedConfig)
+            },
+            onDismiss = { showQrScannerDialog = false }
+        )
+    }
 }
 
 @Composable
@@ -767,6 +811,8 @@ private fun NearbyConvoysRadarCard(
     strings: AppStrings,
     canScan: Boolean,
     discoveredConvoys: List<DiscoveredConvoy>,
+    onRefreshScan: () -> Unit,
+    onOpenQrScanner: () -> Unit,
     onOpenManualCode: () -> Unit,
     onJoinClicked: (DiscoveredConvoy) -> Unit
 ) {
@@ -829,28 +875,82 @@ private fun NearbyConvoysRadarCard(
                     )
                 }
                 Spacer(Modifier.width(8.dp))
-                Surface(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable { onOpenManualCode() },
-                    color = p.cardElevated,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, p.cardBorder)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onRefreshScan() },
+                        color = p.cardElevated,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, p.cardBorder)
                     ) {
-                        Icon(Icons.Rounded.Key, contentDescription = null, tint = p.accentSilver, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = strings.enterCodeBtn,
-                            color = p.textPrimary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            softWrap = false
-                        )
+                        Box(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Rounded.Refresh,
+                                contentDescription = strings.refreshBtn,
+                                tint = p.accentSilver,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onOpenQrScanner() },
+                        color = p.cardElevated,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, p.cardBorder)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Rounded.QrCodeScanner,
+                                contentDescription = strings.scanQrBtn,
+                                tint = p.accentSilver,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = "QR",
+                                color = p.textPrimary,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onOpenManualCode() },
+                        color = p.cardElevated,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, p.cardBorder)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.Key, contentDescription = null, tint = p.accentSilver, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = strings.enterCodeBtn,
+                                color = p.textPrimary,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
             }

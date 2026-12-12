@@ -15,6 +15,8 @@ final class BleL2capBridge: NSObject, ObservableObject {
     static let endpointPrefix = "ble:"
     static let maxCrossOsBridges = 2
     private static let metaPrefix = "RM1"
+    private static let staleLinkTimeoutMs: Int64 = 12_000
+    private static let maxQueuedFrames = 12
 
     @Published private(set) var discoveredConvoys: [DiscoveredConvoy] = []
 
@@ -31,11 +33,20 @@ final class BleL2capBridge: NSObject, ObservableObject {
         let lastSeenMs: Int64
     }
 
+    private struct QueuedFrame {
+        let priority: Int
+        let enqueuedMs: Int64
+        let framed: Data
+    }
+
     private final class L2capLink: NSObject, StreamDelegate {
         let endpointId: String
         let channel: CBL2CAPChannel
         let decoder: L2capFrameCodec.StreamDecoder
         let writeQueue = DispatchQueue(label: "id.touring.ridermesh.ios.l2cap.write")
+        private var sendQueue: [QueuedFrame] = []
+        private let sendLock = NSLock()
+        var lastRxMs: Int64 = OpusCodecEngine.currentTimeMs()
         var peerConfirmed = false
         var expectedConvoy: ConvoyConfig
         var fallbackName: String
@@ -133,13 +144,48 @@ final class BleL2capBridge: NSObject, ObservableObject {
             sendFrame(L2capFrameCodec.encodeFrame(hello.encode()))
         }
 
-        func sendFrame(_ framed: Data) {
+        func sendFrame(_ framed: Data, priority: Int = 6) {
+            let now = OpusCodecEngine.currentTimeMs()
+            sendLock.lock()
+            if sendQueue.count >= BleL2capBridge.maxQueuedFrames {
+                if priority > 2 {
+                    sendLock.unlock()
+                    return
+                }
+                if let dropIdx = sendQueue.indices.max(by: { sendQueue[$0].priority < sendQueue[$1].priority }),
+                   sendQueue[dropIdx].priority >= priority {
+                    sendQueue.remove(at: dropIdx)
+                } else {
+                    sendLock.unlock()
+                    return
+                }
+            }
+            sendQueue.append(QueuedFrame(priority: priority, enqueuedMs: now, framed: framed))
+            sendQueue.sort { $0.priority < $1.priority }
+            sendLock.unlock()
+            flushNextFrame()
+        }
+
+        private func flushNextFrame() {
             writeQueue.async { [weak self] in
                 guard let self, let out = self.channel.outputStream else { return }
-                guard out.hasSpaceAvailable else { return }
-                _ = framed.withUnsafeBytes { raw in
-                    guard let ptr = raw.bindMemory(to: UInt8.self).baseAddress else { return 0 }
-                    return out.write(ptr, maxLength: framed.count)
+                while out.hasSpaceAvailable {
+                    self.sendLock.lock()
+                    guard !self.sendQueue.isEmpty else {
+                        self.sendLock.unlock()
+                        break
+                    }
+                    let next = self.sendQueue.removeFirst()
+                    self.sendLock.unlock()
+
+                    if next.priority == 1 && (OpusCodecEngine.currentTimeMs() - next.enqueuedMs) > 180 {
+                        continue // Drop expired audio frame under congestion instead of causing lag burst
+                    }
+                    let written = next.framed.withUnsafeBytes { raw -> Int in
+                        guard let ptr = raw.bindMemory(to: UInt8.self).baseAddress else { return 0 }
+                        return out.write(ptr, maxLength: next.framed.count)
+                    }
+                    if written <= 0 { break }
                 }
             }
         }
@@ -151,10 +197,13 @@ final class BleL2capBridge: NSObject, ObservableObject {
                 var buf = [UInt8](repeating: 0, count: 1024)
                 let read = input.read(&buf, maxLength: buf.count)
                 if read > 0 {
+                    lastRxMs = OpusCodecEngine.currentTimeMs()
                     activeDecoder?.feed(Data(buf.prefix(read)))
                 } else if read == 0 {
                     close()
                 }
+            case .hasSpaceAvailable:
+                flushNextFrame()
             case .endEncountered, .errorOccurred:
                 close()
             default:
@@ -185,6 +234,7 @@ final class BleL2capBridge: NSObject, ObservableObject {
     private var discoveredPeripherals: [UUID: CBPeripheral] = [:]
     private var seenMetaByPeripheral: [UUID: RemoteMeta] = [:]
     private var activeLinks: [String: L2capLink] = [:]
+    private var watchdogTimer: DispatchSourceTimer?
     private let lock = NSLock()
 
     private let onPeerConnected: (String, String, String) -> Void
@@ -206,6 +256,22 @@ final class BleL2capBridge: NSObject, ObservableObject {
 
     func startPassiveLobbyScan() {
         guard activeConvoy == nil else { return }
+        shouldScan = true
+        ensureCentralManager()
+        if centralManager?.state == .poweredOn {
+            beginScanning()
+        }
+    }
+
+    func refreshPassiveLobbyScan() {
+        guard activeConvoy == nil else { return }
+        centralManager?.stopScan()
+        lock.lock()
+        seenMetaByPeripheral.removeAll()
+        lock.unlock()
+        DispatchQueue.main.async {
+            self.discoveredConvoys = []
+        }
         shouldScan = true
         ensureCentralManager()
         if centralManager?.state == .poweredOn {
@@ -240,12 +306,15 @@ final class BleL2capBridge: NSObject, ObservableObject {
         if peripheralManager?.state == .poweredOn {
             setupPeripheralServicesAndPublish()
         }
+        startWatchdog()
     }
 
     func stopConvoyBridge() {
         activeConvoy = nil
         shouldScan = false
         shouldAdvertise = false
+        watchdogTimer?.cancel()
+        watchdogTimer = nil
 
         centralManager?.stopScan()
         peripheralManager?.stopAdvertising()
@@ -270,12 +339,30 @@ final class BleL2capBridge: NSObject, ObservableObject {
     func sendBytesToEndpoints(_ endpointIds: Set<String>, packetBytes: Data) {
         guard !endpointIds.isEmpty else { return }
         let framed = L2capFrameCodec.encodeFrame(packetBytes)
+        let pktType = packetBytes.count >= 3 ? packetBytes[2] : MeshPacket.typeHeartbeat
+        let priority = MeshPacket.priorityRank(pktType)
         lock.lock()
         let targets = endpointIds.compactMap { activeLinks[$0] }
         lock.unlock()
         for link in targets {
-            link.sendFrame(framed)
+            link.sendFrame(framed, priority: priority)
         }
+    }
+
+    private func startWatchdog() {
+        watchdogTimer?.cancel()
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(deadline: .now() + 4.0, repeating: 4.0)
+        timer.setEventHandler { [weak self] in
+            guard let self, self.activeConvoy != nil else { return }
+            let now = OpusCodecEngine.currentTimeMs()
+            self.lock.lock()
+            let staleLinks = self.activeLinks.values.filter { now - $0.lastRxMs > Self.staleLinkTimeoutMs }
+            self.lock.unlock()
+            staleLinks.forEach { $0.close() }
+        }
+        timer.resume()
+        watchdogTimer = timer
     }
 
     private func ensureCentralManager() {

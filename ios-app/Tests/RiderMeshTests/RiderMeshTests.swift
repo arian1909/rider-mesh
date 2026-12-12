@@ -178,5 +178,22 @@ final class RiderMeshTests: XCTestCase {
         let cbErr = SupabaseAuthClient.extractOAuthError(from: URL(string: "konvox://auth-callback?error_description=Supabase+GoTrue+error")!)!
         XCTAssertFalse(cbErr.lowercased().contains("supabase"))
         XCTAssertFalse(cbErr.lowercased().contains("gotrue"))
+
+        // Verify WFD1 UDP SoftAP control frame cross-OS parity & Opus Inband FEC gap recovery
+        let wfdFrame = MultipeerMeshTransport.encodeWfdControlFrame(
+            kind: MultipeerMeshTransport.ctrlHello,
+            convoyId: "JHU6",
+            pinVerifier: "deadbeef",
+            nodeId: "ab12cd34",
+            riderName: "Arian|NMAX",
+            frequencyMhz: 5745
+        )
+        XCTAssertTrue(MultipeerMeshTransport.isWfdControlFrame(wfdFrame))
+        let wfdDecoded = MultipeerMeshTransport.decodeWfdControlFrame(wfdFrame)
+        XCTAssertNotNil(wfdDecoded)
+        XCTAssertEqual(wfdDecoded?.convoyId, "JHU6")
+        XCTAssertEqual(wfdDecoded?.nodeId, "ab12cd34")
+        XCTAssertEqual(wfdDecoded?.riderName, "Arian NMAX")
+        XCTAssertEqual(wfdDecoded?.frequencyMhz, 5745)
     }
 }

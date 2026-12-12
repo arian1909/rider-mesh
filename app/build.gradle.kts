@@ -79,8 +79,12 @@ dependencies {
     // Pure JVM RFC 6716 Opus Low-Latency Voice Codec
     implementation(libs.concentus)
 
-    // Offline QR Code Generator for 1-Second Convoy Pairing
+    // Offline QR Code Generator & CameraX Scanner for 1-Second Convoy Pairing
     implementation(libs.zxing.core)
+    implementation(libs.androidx.camera.core)
+    implementation(libs.androidx.camera.camera2)
+    implementation(libs.androidx.camera.lifecycle)
+    implementation(libs.androidx.camera.view)
 
     // Native Vector Map Engine (OpenFreeMap 60fps Vector Tiles, zero API key)
     implementation(libs.maplibre.android)
