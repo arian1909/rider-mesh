@@ -290,7 +290,7 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
                         self.navRouteError = nil
                         self.appendEventLog("[NAV] \(cue)")
                     }
-                    self.audioController.announceRiderCue(cue, risingTone = false)
+                    self.audioController.announceRiderCue(cue, risingTone: false)
                 } else {
                     DispatchQueue.main.async {
                         self.isResolvingNavRoute = true
@@ -322,7 +322,7 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
                                 tone: .live
                             ))
                         }
-                        self.audioController.announceRiderCue(cue, risingTone = true)
+                        self.audioController.announceRiderCue(cue, risingTone: true)
                     }
                 }
             }
@@ -864,7 +864,7 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
         lastAppliedCaptainRouteKey = ""
         if !config.isCreator {
             routeEngine.clearRoute()
-            activeCaptainRouteSync = null
+            activeCaptainRouteSync = nil
             activeNavRoute = nil
         }
         navRouteError = nil
