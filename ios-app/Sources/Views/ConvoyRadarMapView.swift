@@ -115,45 +115,7 @@ struct ConvoyRadarMapView: View {
                 }
 
                 if let nav = viewModel.activeNavRoute {
-                    let distStr = GeoMath.formatDistance(nav.remainingDistanceMeters)
-                    let etaMin = max(1, Int((nav.remainingDurationSeconds / 60.0).rounded()))
-                    let etaStr = etaMin >= 60 ? "\(etaMin / 60)j \(etaMin % 60)m" : "\(etaMin)m"
-                    let turnDistStr = GeoMath.formatDistance(nav.distanceToNextTurnMeters)
-                    HStack(spacing: 10) {
-                        Text(maneuverSymbol(type: nav.nextManeuverType, modifier: nav.nextManeuverModifier))
-                            .font(.headline.bold())
-                            .foregroundColor(palette.liveTactical)
-                            .frame(width: 34, height: 34)
-                            .background(palette.liveTactical.opacity(0.16))
-                            .cornerRadius(9)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(nav.arrived ? s.routeArrivedText : "\(turnDistStr) • \(nav.nextInstruction)")
-                                .font(.caption.bold())
-                                .foregroundColor(palette.textPrimary)
-                                .lineLimit(2)
-                            let tag = nav.isOfflineFallback ? " (\(s.routeOfflineFallbackTag))" : ""
-                            Text("\(nav.destinationName) • \(s.routeRemainingLabel(distStr, etaStr))\(tag)")
-                                .font(.caption2)
-                                .foregroundColor(palette.textSecondary)
-                                .lineLimit(1)
-                        }
-                        Spacer()
-                        Button { viewModel.clearNavigationRoute() } label: {
-                            Text("×")
-                                .font(.subheadline.bold())
-                                .foregroundColor(palette.textSecondary)
-                                .padding(.horizontal, 9)
-                                .padding(.vertical, 4)
-                                .background(palette.bgCanvas)
-                                .cornerRadius(8)
-                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.cardBorder, lineWidth: 1))
-                        }
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 9)
-                    .background(palette.cardElevated)
-                    .cornerRadius(12)
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(nav.arrived ? palette.liveTactical : palette.accentSilver.opacity(0.55), lineWidth: 1))
+                    navBannerView(nav)
                 } else if viewModel.isResolvingNavRoute {
                     HStack(spacing: 8) {
                         ProgressView().scaleEffect(0.8)
@@ -287,15 +249,16 @@ struct ConvoyRadarMapView: View {
                         routeInputDraft = viewModel.activeNavRoute?.sourceUrl ?? ""
                         showRouteSheet = true
                     } label: {
+                        let routeActive = viewModel.activeNavRoute != nil
                         Text(s.routeBtn)
                             .font(.caption2.bold())
-                            .foregroundColor(viewModel.activeNavRoute != nil ? palette.liveTactical : palette.textPrimary)
+                            .foregroundColor(routeActive ? palette.liveTactical : palette.textPrimary)
                             .lineLimit(1)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 9)
-                            .background(viewModel.activeNavRoute != nil ? palette.liveTactical.opacity(0.20) : palette.silverSoftBg)
+                            .background(routeActive ? palette.liveTactical.opacity(0.20) : palette.silverSoftBg)
                             .cornerRadius(11)
-                            .overlay(RoundedRectangleShapeButton(color: viewModel.activeNavRoute != nil ? palette.liveTactical : palette.cardBorder))
+                            .overlay(RoundedRectangle(cornerRadius: 11).stroke(routeActive ? palette.liveTactical : palette.cardBorder, lineWidth: 1))
                     }
 
                     Button {
@@ -318,73 +281,7 @@ struct ConvoyRadarMapView: View {
             .cornerRadius(20)
             .overlay(RoundedRectangle(cornerRadius: 20).stroke(palette.cardBorder, lineWidth: 1))
             .sheet(isPresented: $showRouteSheet) {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text(s.routeDialogTitle)
-                        .font(.headline.bold())
-                        .foregroundColor(palette.textPrimary)
-                    Text(s.routeDialogHint)
-                        .font(.caption)
-                        .foregroundColor(palette.textSecondary)
-                    TextField("https://maps.app.goo.gl/...", text: $routeInputDraft)
-                        .textFieldStyle(.roundedBorder)
-                        .autocapitalization(.none)
-                        .disableAutocorrection(true)
-                    HStack(spacing: 10) {
-                        Button {
-                            if let clip = UIPasteboard.general.string, !clip.isEmpty {
-                                routeInputDraft = clip
-                            }
-                        } label: {
-                            Text(s.routePasteBtn)
-                                .font(.caption.bold())
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 10)
-                                .overlay(RoundedRectangleShapeButton(color: palette.cardBorder))
-                        }
-                        if viewModel.activeNavRoute != nil {
-                            Button {
-                                viewModel.clearNavigationRoute()
-                                showRouteSheet = false
-                            } label: {
-                                Text(s.routeClearBtn)
-                                    .font(.caption.bold())
-                                    .foregroundColor(palette.dangerTactical)
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 10)
-                                    .overlay(RoundedRectangleShapeButton(color: palette.dangerTactical))
-                            }
-                        }
-                    }
-                    if let err = viewModel.navRouteError, !err.isEmpty {
-                        Text(err).font(.caption).foregroundColor(palette.dangerTactical)
-                    }
-                    Spacer()
-                    HStack(spacing: 10) {
-                        Button { showRouteSheet = false } label: {
-                            Text(s.cancelBtn)
-                                .font(.subheadline.bold())
-                                .foregroundColor(palette.textSecondary)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 12)
-                                .overlay(RoundedRectangleShapeButton(color: palette.cardBorder))
-                        }
-                        Button {
-                            guard !routeInputDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-                            viewModel.loadNavigationFromMapsLink(routeInputDraft)
-                            showRouteSheet = false
-                        } label: {
-                            Text(s.routeStartBtn)
-                                .font(.subheadline.bold())
-                                .foregroundColor(Color(hex: 0x0A0B0E))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 12)
-                                .background(palette.liveTactical)
-                                .cornerRadius(11)
-                        }
-                    }
-                }
-                .padding(18)
-                .background(palette.bgCanvas.ignoresSafeArea())
+                routeInputSheetView()
             }
 
             // 1-Tap Status Beacon & Manual SOS
@@ -486,6 +383,120 @@ struct ConvoyRadarMapView: View {
         case "uturn": return "↶"
         default: return "↑"
         }
+    }
+
+    @ViewBuilder
+    private func navBannerView(_ nav: ActiveConvoyRoute) -> some View {
+        let distStr = GeoMath.formatDistance(nav.remainingDistanceMeters)
+        let etaMin = max(1, Int((nav.remainingDurationSeconds / 60.0).rounded()))
+        let etaStr = etaMin >= 60 ? "\(etaMin / 60)j \(etaMin % 60)m" : "\(etaMin)m"
+        let turnDistStr = GeoMath.formatDistance(nav.distanceToNextTurnMeters)
+        let tag = nav.isOfflineFallback ? " (\(s.routeOfflineFallbackTag))" : ""
+        HStack(spacing: 10) {
+            Text(maneuverSymbol(type: nav.nextManeuverType, modifier: nav.nextManeuverModifier))
+                .font(.headline.bold())
+                .foregroundColor(palette.liveTactical)
+                .frame(width: 34, height: 34)
+                .background(palette.liveTactical.opacity(0.16))
+                .cornerRadius(9)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(nav.arrived ? s.routeArrivedText : "\(turnDistStr) • \(nav.nextInstruction)")
+                    .font(.caption.bold())
+                    .foregroundColor(palette.textPrimary)
+                    .lineLimit(2)
+                Text("\(nav.destinationName) • \(s.routeRemainingLabel(distStr, etaStr))\(tag)")
+                    .font(.caption2)
+                    .foregroundColor(palette.textSecondary)
+                    .lineLimit(1)
+            }
+            Spacer()
+            Button { viewModel.clearNavigationRoute() } label: {
+                Text("×")
+                    .font(.subheadline.bold())
+                    .foregroundColor(palette.textSecondary)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(palette.bgCanvas)
+                    .cornerRadius(8)
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.cardBorder, lineWidth: 1))
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(palette.cardElevated)
+        .cornerRadius(12)
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(nav.arrived ? palette.liveTactical : palette.accentSilver.opacity(0.55), lineWidth: 1))
+    }
+
+    @ViewBuilder
+    private func routeInputSheetView() -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(s.routeDialogTitle)
+                .font(.headline.bold())
+                .foregroundColor(palette.textPrimary)
+            Text(s.routeDialogHint)
+                .font(.caption)
+                .foregroundColor(palette.textSecondary)
+            TextField("https://maps.app.goo.gl/...", text: $routeInputDraft)
+                .textFieldStyle(.roundedBorder)
+                .autocapitalization(.none)
+                .disableAutocorrection(true)
+            HStack(spacing: 10) {
+                Button {
+                    if let clip = UIPasteboard.general.string, !clip.isEmpty {
+                        routeInputDraft = clip
+                    }
+                } label: {
+                    Text(s.routePasteBtn)
+                        .font(.caption.bold())
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .overlay(RoundedRectangle(cornerRadius: 11).stroke(palette.cardBorder, lineWidth: 1))
+                }
+                if viewModel.activeNavRoute != nil {
+                    Button {
+                        viewModel.clearNavigationRoute()
+                        showRouteSheet = false
+                    } label: {
+                        Text(s.routeClearBtn)
+                            .font(.caption.bold())
+                            .foregroundColor(palette.dangerTactical)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .overlay(RoundedRectangle(cornerRadius: 11).stroke(palette.dangerTactical, lineWidth: 1))
+                    }
+                }
+            }
+            if let err = viewModel.navRouteError, !err.isEmpty {
+                Text(err).font(.caption).foregroundColor(palette.dangerTactical)
+            }
+            Spacer()
+            HStack(spacing: 10) {
+                Button { showRouteSheet = false } label: {
+                    Text(s.cancelBtn)
+                        .font(.subheadline.bold())
+                        .foregroundColor(palette.textSecondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .overlay(RoundedRectangle(cornerRadius: 11).stroke(palette.cardBorder, lineWidth: 1))
+                }
+                Button {
+                    guard !routeInputDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                    viewModel.loadNavigationFromMapsLink(routeInputDraft)
+                    showRouteSheet = false
+                } label: {
+                    Text(s.routeStartBtn)
+                        .font(.subheadline.bold())
+                        .foregroundColor(Color(hex: 0x0A0B0E))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(palette.liveTactical)
+                        .cornerRadius(11)
+                }
+            }
+        }
+        .padding(18)
+        .background(palette.bgCanvas.ignoresSafeArea())
     }
 }
 
