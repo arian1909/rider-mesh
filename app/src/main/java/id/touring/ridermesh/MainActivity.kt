@@ -53,7 +53,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        handleIncomingAuthIntent(intent)
+        handleIncomingIntent(intent)
 
         setContent {
             val themeMode by viewModel.themeMode.collectAsState()
@@ -177,6 +177,8 @@ class MainActivity : ComponentActivity() {
                                 onToggleVoiceAlerts = { viewModel.setVoiceAlerts(it) },
                                 onToggleTwsMuteButton = { viewModel.setTwsMuteToggle(it) },
                                 onToggleCrashDetection = { viewModel.setCrashDetection(it) },
+                                onLoadNavigationRoute = { viewModel.loadNavigationFromMapsLink(it) },
+                                onClearNavigationRoute = { viewModel.clearNavigationRoute() },
                                 onStopRide = { viewModel.stopActiveRide() }
                             )
                         }
@@ -346,11 +348,20 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleIncomingAuthIntent(intent)
+        handleIncomingIntent(intent)
     }
 
-    private fun handleIncomingAuthIntent(intent: Intent?) {
-        val data = intent?.data ?: return
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        if (intent.action == Intent.ACTION_SEND && intent.type == "text/plain") {
+            val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
+                ?: intent.getStringExtra(Intent.EXTRA_SUBJECT)
+            if (!sharedText.isNullOrBlank()) {
+                viewModel.loadNavigationFromMapsLink(sharedText)
+            }
+            return
+        }
+        val data = intent.data ?: return
         if (data.scheme == "konvox" && data.host == "auth-callback") {
             viewModel.handleAuthDeepLinkCallback(data.toString())
         }

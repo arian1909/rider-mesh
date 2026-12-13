@@ -1,5 +1,6 @@
 package id.touring.ridermesh.ui
 
+import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas as AndroidCanvas
@@ -14,6 +15,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,13 +26,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -62,6 +68,7 @@ import id.touring.ridermesh.model.RiderStatusType
 import id.touring.ridermesh.model.SosAlertEvent
 import id.touring.ridermesh.model.SosStateType
 import id.touring.ridermesh.model.WaypointCategory
+import id.touring.ridermesh.navigation.ActiveNavRouteState
 import id.touring.ridermesh.navigation.GeoMath
 import id.touring.ridermesh.navigation.MapTileCacheManager
 import id.touring.ridermesh.ui.i18n.AppStrings
@@ -78,18 +85,23 @@ import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 import kotlin.math.roundToInt
 
 private const val STYLE_OPENFREEMAP_BRIGHT = "https://tiles.openfreemap.org/styles/bright"
 private const val STYLE_OPENFREEMAP_DARK = "https://tiles.openfreemap.org/styles/dark"
 
+private const val SRC_KONVOX_ROUTE = "konvox-route-src"
+private const val LYR_KONVOX_ROUTE_CASING = "konvox-route-casing"
+private const val LYR_KONVOX_ROUTE = "konvox-route-layer"
 private const val SRC_KONVOX_MARKERS = "konvox-markers-src"
 private const val SRC_KONVOX_SOS = "konvox-sos-src"
 private const val LYR_KONVOX_SOS_HALO = "konvox-sos-halo"
@@ -105,6 +117,9 @@ fun ConvoyRadarMapSection(
     peers: List<RiderPeer>,
     waypoints: List<ConvoyWaypoint>,
     activeSosAlert: SosAlertEvent?,
+    activeNavRoute: ActiveNavRouteState? = null,
+    isResolvingNavRoute: Boolean = false,
+    navRouteError: String? = null,
     @Suppress("UNUSED_PARAMETER") tileCacheManager: MapTileCacheManager,
     @Suppress("UNUSED_PARAMETER") tileCacheRevision: Int,
     isCachingArea: Boolean,
@@ -114,9 +129,12 @@ fun ConvoyRadarMapSection(
     onRequestCacheArea: (lat: Double, lon: Double, isDark: Boolean) -> Unit,
     @Suppress("UNUSED_PARAMETER") onDropWaypoint: (WaypointCategory) -> Unit,
     onSendRiderStatus: (RiderStatusType) -> Unit,
-    onTriggerManualSos: () -> Unit
+    onTriggerManualSos: () -> Unit,
+    onLoadNavigationRoute: (String) -> Unit = {},
+    onClearNavigationRoute: () -> Unit = {}
 ) {
     val p = LocalRiderPalette.current
+    val ctx = LocalContext.current
     var followSelf by remember { mutableStateOf(true) }
     var fitAllMode by remember { mutableStateOf(false) }
     var hasAutoFittedPeers by remember { mutableStateOf(false) }
@@ -127,6 +145,16 @@ fun ConvoyRadarMapSection(
     var fitAllTick by remember { mutableIntStateOf(0) }
     var manualLat by remember { mutableDoubleStateOf(localFix?.latitude ?: -6.2088) }
     var manualLon by remember { mutableDoubleStateOf(localFix?.longitude ?: 106.8456) }
+    var showRouteDialog by remember { mutableStateOf(false) }
+    var routeInputDraft by remember(showRouteDialog) { mutableStateOf(activeNavRoute?.sourceUrl ?: "") }
+
+    LaunchedEffect(activeNavRoute?.destination?.latitude, activeNavRoute?.destination?.longitude) {
+        if (activeNavRoute != null) {
+            fitAllMode = true
+            followSelf = false
+            fitAllTick++
+        }
+    }
 
     val peersWithGps = peers.filter { it.latitude != null && it.longitude != null }
     LaunchedEffect(peersWithGps.size) {
@@ -266,6 +294,97 @@ fun ConvoyRadarMapSection(
                     }
                 }
 
+                if (activeNavRoute != null) {
+                    val distLeftStr = GeoMath.formatDistance(activeNavRoute.remainingDistanceMeters)
+                    val etaMin = maxOf(1, (activeNavRoute.remainingDurationSeconds / 60.0).roundToInt())
+                    val etaStr = if (etaMin >= 60) "${etaMin / 60}j ${etaMin % 60}m" else "${etaMin}m"
+                    val nextTurnDist = GeoMath.formatDistance(activeNavRoute.distanceToNextTurnMeters)
+                    Surface(
+                        color = p.cardElevated,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, if (activeNavRoute.arrived) p.liveTactical else p.accentSilver.copy(alpha = 0.55f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(p.liveTactical.copy(alpha = 0.16f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = maneuverSymbolFor(activeNavRoute.nextManeuverType, activeNavRoute.nextManeuverModifier),
+                                    color = p.liveTactical,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 18.sp
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (activeNavRoute.arrived) strings.routeArrivedText else "$nextTurnDist • ${activeNavRoute.nextInstruction}",
+                                    color = p.textPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.5.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                val sub = buildString {
+                                    append(activeNavRoute.destinationName)
+                                    append(" • ")
+                                    append(strings.routeRemainingLabel(distLeftStr, etaStr))
+                                    if (activeNavRoute.isOfflineFallback) {
+                                        append(" (${strings.routeOfflineFallbackTag})")
+                                    }
+                                }
+                                Text(
+                                    text = sub,
+                                    color = p.textSecondary,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Surface(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onClearNavigationRoute() },
+                                color = p.bgCanvas,
+                                border = BorderStroke(1.dp, p.cardBorder),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text(
+                                    text = "×",
+                                    color = p.textSecondary,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+                } else if (isResolvingNavRoute) {
+                    Surface(
+                        color = p.cardElevated,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, p.cardBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = p.accentSilver)
+                            Text(strings.routeResolving, color = p.textSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -288,6 +407,7 @@ fun ConvoyRadarMapSection(
                         peers = peers,
                         waypoints = waypoints,
                         activeSos = activeSosAlert,
+                        activeNavRoute = activeNavRoute,
                         liveColor = p.liveTactical,
                         silverColor = p.accentSilver,
                         amberColor = p.amberTactical,
@@ -385,10 +505,10 @@ fun ConvoyRadarMapSection(
                     }
                 }
 
-                // Controls strip: Follow / Fit All / Cache Area
+                // Controls strip: Follow / Fit All / Route Link / Cache Area
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     OutlinedButton(
                         onClick = {
@@ -400,14 +520,15 @@ fun ConvoyRadarMapSection(
                                 manualLon = it.longitude
                             }
                         },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(0.9f),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
                         shape = RoundedCornerShape(11.dp),
                         border = BorderStroke(1.dp, if (followSelf && focusedPeerId == null && !fitAllMode) p.liveTactical else p.cardBorder)
                     ) {
                         Text(
                             text = strings.mapFollowBtn,
                             color = if (followSelf && focusedPeerId == null && !fitAllMode) p.liveTactical else p.textPrimary,
-                            fontSize = 11.5.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1
                         )
@@ -419,16 +540,36 @@ fun ConvoyRadarMapSection(
                             fitAllMode = true
                             fitAllTick++
                         },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(0.9f),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
                         shape = RoundedCornerShape(11.dp),
                         border = BorderStroke(1.dp, if (fitAllMode) p.liveTactical else p.cardBorder)
                     ) {
                         Text(
                             text = strings.mapFitAllBtn,
                             color = if (fitAllMode) p.liveTactical else p.textPrimary,
-                            fontSize = 11.5.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1
+                        )
+                    }
+                    Button(
+                        onClick = { showRouteDialog = true },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (activeNavRoute != null) p.liveTactical.copy(alpha = 0.22f) else p.silverSoftBg,
+                            contentColor = if (activeNavRoute != null) p.liveTactical else p.textPrimary
+                        ),
+                        border = BorderStroke(1.dp, if (activeNavRoute != null) p.liveTactical else p.cardBorder),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                        shape = RoundedCornerShape(11.dp),
+                        modifier = Modifier.weight(1.1f)
+                    ) {
+                        Text(
+                            text = strings.routeBtn,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     Button(
@@ -440,12 +581,13 @@ fun ConvoyRadarMapSection(
                             containerColor = p.silverSoftBg,
                             contentColor = p.textPrimary
                         ),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
                         shape = RoundedCornerShape(11.dp),
-                        modifier = Modifier.weight(1.25f)
+                        modifier = Modifier.weight(1.1f)
                     ) {
                         Text(
                             text = if (isCachingArea) strings.mapCachingProgress(cacheDone, cacheTotal) else strings.mapCacheAreaBtn,
-                            fontSize = 11.sp,
+                            fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -453,6 +595,84 @@ fun ConvoyRadarMapSection(
                     }
                 }
             }
+        }
+
+        if (showRouteDialog) {
+            AlertDialog(
+                onDismissRequest = { showRouteDialog = false },
+                containerColor = p.cardSurface,
+                title = {
+                    Text(
+                        text = strings.routeDialogTitle,
+                        color = p.textPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp
+                    )
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = strings.routeDialogHint,
+                            color = p.textSecondary,
+                            fontSize = 12.sp
+                        )
+                        OutlinedTextField(
+                            value = routeInputDraft,
+                            onValueChange = { routeInputDraft = it },
+                            placeholder = { Text("https://maps.app.goo.gl/...", fontSize = 12.sp) },
+                            singleLine = false,
+                            maxLines = 3,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                    val clip = cm?.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty()
+                                    if (clip.isNotBlank()) routeInputDraft = clip
+                                },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text(strings.routePasteBtn, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            if (activeNavRoute != null) {
+                                OutlinedButton(
+                                    onClick = {
+                                        onClearNavigationRoute()
+                                        showRouteDialog = false
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, p.dangerTactical)
+                                ) {
+                                    Text(strings.routeClearBtn, color = p.dangerTactical, fontSize = 11.5.sp)
+                                }
+                            }
+                        }
+                        if (!navRouteError.isNullOrBlank()) {
+                            Text(navRouteError, color = p.dangerTactical, fontSize = 11.5.sp)
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            if (routeInputDraft.isNotBlank()) {
+                                onLoadNavigationRoute(routeInputDraft)
+                                showRouteDialog = false
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = p.liveTactical, contentColor = Color(0xFF0A0B0E))
+                    ) {
+                        Text(strings.routeStartBtn, fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showRouteDialog = false }) {
+                        Text(strings.cancelBtn, color = p.textSecondary)
+                    }
+                }
+            )
         }
 
         // 2. 1-Tap Long-Range Rider Status Beacon & Manual SOS
@@ -547,6 +767,7 @@ private fun MapLibreVectorMapView(
     peers: List<RiderPeer>,
     waypoints: List<ConvoyWaypoint>,
     activeSos: SosAlertEvent?,
+    activeNavRoute: ActiveNavRouteState?,
     liveColor: Color,
     silverColor: Color,
     amberColor: Color,
@@ -634,12 +855,27 @@ private fun MapLibreVectorMapView(
         }
     }
 
-    LaunchedEffect(loadedStyle, riderName, isRoadCaptain, localFix, peers, waypoints, activeSos) {
+    LaunchedEffect(loadedStyle, riderName, isRoadCaptain, localFix, peers, waypoints, activeSos, activeNavRoute) {
         val style = loadedStyle ?: return@LaunchedEffect
+        val routeSource = style.getSourceAs<GeoJsonSource>(SRC_KONVOX_ROUTE)
         val markerSource = style.getSourceAs<GeoJsonSource>(SRC_KONVOX_MARKERS)
         val sosSource = style.getSourceAs<GeoJsonSource>(SRC_KONVOX_SOS)
 
+        if (activeNavRoute != null && activeNavRoute.polyline.size >= 2) {
+            val pts = activeNavRoute.polyline.map { Point.fromLngLat(it.longitude, it.latitude) }
+            routeSource?.setGeoJson(Feature.fromGeometry(LineString.fromLngLats(pts)))
+        } else {
+            routeSource?.setGeoJson(FeatureCollection.fromFeatures(emptyList()))
+        }
+
         val features = mutableListOf<Feature>()
+        activeNavRoute?.let { nav ->
+            features += Feature.fromGeometry(Point.fromLngLat(nav.destination.longitude, nav.destination.latitude)).apply {
+                addStringProperty("icon", "konvox_dest")
+                addNumberProperty("heading", 0.0)
+                addStringProperty("label", nav.destinationName.take(26))
+            }
+        }
         waypoints.forEach { wp ->
             val iconId = if (wp.category.isHazard) "konvox_hazard" else "konvox_regroup"
             val suffix = if (wp.confirmCount > 1) " x${wp.confirmCount}" else ""
@@ -721,6 +957,10 @@ private fun MapLibreVectorMapView(
                 }
             }
             waypoints.forEach { add(LatLng(it.latitude, it.longitude)) }
+            activeNavRoute?.let { nav ->
+                add(LatLng(nav.destination.latitude, nav.destination.longitude))
+                nav.polyline.firstOrNull()?.let { add(LatLng(it.latitude, it.longitude)) }
+            }
         }
         if (pts.size >= 2) {
             val bounds = LatLngBounds.Builder().includes(pts).build()
@@ -752,12 +992,37 @@ private fun installKonvoxVectorLayers(
     style.addImage("konvox_peer_frozen", buildChevronBitmap(amberColor.toArgb(), Color(0xFF0A0B0E).toArgb(), sizePx = 68))
     style.addImage("konvox_hazard", buildHazardBitmap(amberColor.toArgb(), Color(0xFF0A0B0E).toArgb(), sizePx = 60))
     style.addImage("konvox_regroup", buildRegroupBitmap(silverColor.toArgb(), Color(0xFF0A0B0E).toArgb(), sizePx = 60))
+    style.addImage("konvox_dest", buildRegroupBitmap(liveColor.toArgb(), Color(0xFF0A0B0E).toArgb(), sizePx = 74))
 
+    if (style.getSource(SRC_KONVOX_ROUTE) == null) {
+        style.addSource(GeoJsonSource(SRC_KONVOX_ROUTE))
+    }
     if (style.getSource(SRC_KONVOX_SOS) == null) {
         style.addSource(GeoJsonSource(SRC_KONVOX_SOS))
     }
     if (style.getSource(SRC_KONVOX_MARKERS) == null) {
         style.addSource(GeoJsonSource(SRC_KONVOX_MARKERS))
+    }
+
+    if (style.getLayer(LYR_KONVOX_ROUTE_CASING) == null) {
+        style.addLayer(
+            LineLayer(LYR_KONVOX_ROUTE_CASING, SRC_KONVOX_ROUTE).withProperties(
+                PropertyFactory.lineWidth(8.5f),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+                PropertyFactory.lineColor(if (isDark) 0xFF0A0E14.toInt() else 0xFF1F2733.toInt())
+            )
+        )
+    }
+    if (style.getLayer(LYR_KONVOX_ROUTE) == null) {
+        style.addLayer(
+            LineLayer(LYR_KONVOX_ROUTE, SRC_KONVOX_ROUTE).withProperties(
+                PropertyFactory.lineWidth(4.5f),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+                PropertyFactory.lineColor(liveColor.toArgb())
+            )
+        )
     }
 
     if (style.getLayer(LYR_KONVOX_SOS_HALO) == null) {
@@ -919,6 +1184,16 @@ private fun TacticalPinButton(
                 overflow = TextOverflow.Ellipsis
             )
         }
+    }
+}
+
+private fun maneuverSymbolFor(type: String, modifier: String?): String {
+    if (type == "arrive") return "⚑"
+    return when (modifier) {
+        "left", "sharp left", "slight left" -> "↰"
+        "right", "sharp right", "slight right" -> "↱"
+        "uturn" -> "↶"
+        else -> "↑"
     }
 }
 

@@ -9,6 +9,8 @@ final class MeshRouter {
     static let peerSpeakingTimeoutMs: Int64 = 380
     static let peerOutOfRangeTimeoutMs: Int64 = 7_500
     static let relayOutOfRangeTimeoutMs: Int64 = 22_000
+    static let outOfRangeAnnounceCooldownMs: Int64 = 45_000
+    static let rejoinAnnounceCooldownMs: Int64 = 25_000
 
     let localNodeId: String
 
@@ -48,6 +50,8 @@ final class MeshRouter {
         var lastLocalMeshSeenMs: Int64 = 0
         var lastInternetRelaySeenMs: Int64 = 0
         var isOutOfRangeNotified: Bool = false
+        var lastOutOfRangeAnnouncedMs: Int64 = 0
+        var lastRejoinAnnouncedMs: Int64 = 0
         var latitude: Double? = nil
         var longitude: Double? = nil
         var speedKmh: Double = 0
@@ -129,7 +133,8 @@ final class MeshRouter {
             if !initialDisplayName.trimmingCharacters(in: .whitespaces).isEmpty {
                 existing.displayName = initialDisplayName
             }
-            if wasOut {
+            if wasOut && (existing.lastRejoinAnnouncedMs == 0 || (nowMs - existing.lastRejoinAnnouncedMs) >= Self.rejoinAnnounceCooldownMs) {
+                existing.lastRejoinAnnouncedMs = nowMs
                 rejoinedPeer = toImmutablePeer(existing, nowMs: nowMs)
             }
         } else {
@@ -314,6 +319,7 @@ final class MeshRouter {
         }
 
         let wasOutOfRange = peer.isOutOfRangeNotified
+        var rejoinedPeerCallback: RiderPeer? = nil
         if fromRelay {
             peer.lastInternetRelaySeenMs = nowMs
         } else {
@@ -327,9 +333,12 @@ final class MeshRouter {
                 peer.hopCount = max(2, packet.hopCount)
                 peer.viaNodeId = relayNeighborNodeId
             }
+            peer.isOutOfRangeNotified = false
+            if wasOutOfRange && (peer.lastRejoinAnnouncedMs == 0 || (nowMs - peer.lastRejoinAnnouncedMs) >= Self.rejoinAnnounceCooldownMs) {
+                peer.lastRejoinAnnouncedMs = nowMs
+                rejoinedPeerCallback = toImmutablePeer(peer, nowMs: nowMs)
+            }
         }
-        peer.isOutOfRangeNotified = false
-        let rejoinedPeerCallback = (wasOutOfRange && !fromRelay) ? toImmutablePeer(peer, nowMs: nowMs) : nil
 
         guard markSeen(originNodeId: packet.originNodeId, packetType: packet.type, seqNum: packet.seqNum) else {
             lock.unlock()
@@ -487,7 +496,10 @@ final class MeshRouter {
             if !hasDirectLink && localSilence > Self.peerOutOfRangeTimeoutMs {
                 if !rec.isOutOfRangeNotified {
                     rec.isOutOfRangeNotified = true
-                    outOfRangeCallbacks.append(toImmutablePeer(rec, nowMs: nowMs))
+                    if rec.lastOutOfRangeAnnouncedMs == 0 || (nowMs - rec.lastOutOfRangeAnnouncedMs) >= Self.outOfRangeAnnounceCooldownMs {
+                        rec.lastOutOfRangeAnnouncedMs = nowMs
+                        outOfRangeCallbacks.append(toImmutablePeer(rec, nowMs: nowMs))
+                    }
                 }
             } else if hasDirectLink {
                 rec.hopCount = 1

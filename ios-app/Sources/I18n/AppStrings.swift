@@ -235,6 +235,18 @@ struct AppStrings {
     let ttsCrashIncoming: (String) -> String
     let ttsStatusUpdate: (String, String) -> String
     let ttsPinFrom: (String, String) -> String
+    // Google Maps Route Navigation
+    let routeBtn: String
+    let routeDialogTitle: String
+    let routeDialogHint: String
+    let routePasteBtn: String
+    let routeStartBtn: String
+    let routeClearBtn: String
+    let routeResolving: String
+    let routeParseError: String
+    let routeOfflineFallbackTag: String
+    let routeRemainingLabel: (String, String) -> String
+    let routeArrivedText: String
 
     static let indonesian = AppStrings(
         appTagline: "Interkom Touring Hybrid • Suara 100% Offline Mesh",
@@ -344,8 +356,8 @@ struct AppStrings {
         guideStep2Body: "Sesama iPhone memakai AWDL Network.framework 5 GHz (0 Bluetooth). iPhone ↔ Android terhubung lewat BLE 5.0 L2CAP atau scan QR Wi-Fi 5GHz Android dari kamera iPhone.",
         guideStep3Title: "Scan QR, Segarkan Radar & Tukar Posisi",
         guideStep3Body: "Urutan barisan bebas bertukar; gabung cepat lewat tombol QR, Segarkan daftar sekitar, atau Kode Room. Menekan Awas Bahaya memperingatkan motor di belakang.",
-        guideStep4Title: "Saran Posisi HP Saat Riding",
-        guideStep4Body: "Taruh iPhone di holder stang atau saku jaket depan agar sinyal Wi-Fi mesh, BLE, dan sensor GPS lebih akurat.",
+        guideStep4Title: "Saran Posisi HP & Rute Google Maps",
+        guideStep4Body: "Taruh iPhone di holder stang atau saku jaket depan untuk sinyal terbaik. Ketuk tombol Rute Maps lalu tempel link Google Maps untuk navigasi belokan langsung di KONVOX.",
         guideGotItBtn: "Siap, Mengerti!",
         ttsJoined: { name in "\(name) baru saja bergabung ke rombongan" },
         ttsOutOfRange: { name in "Sinyal \(name) di luar jangkauan" },
@@ -434,7 +446,18 @@ struct AppStrings {
         ttsHazardNearby: { sender, cat, meters in "Hati-hati, ada info \(cat) dari \(sender), sekitar \(meters) meter di depan" },
         ttsCrashIncoming: { sender in "Darurat! Sinyal S O S dari \(sender). Segera periksa peta konvoi" },
         ttsStatusUpdate: { sender, status in "Info dari \(sender), \(status)" },
-        ttsPinFrom: { sender, label in "\(sender) menandai \(label) di peta" }
+        ttsPinFrom: { sender, label in "\(sender) menandai \(label) di peta" },
+        routeBtn: "Rute Maps",
+        routeDialogTitle: "Tempel Link Google Maps",
+        routeDialogHint: "Salin link Bagikan Rute dari Google Maps (maps.app.goo.gl / URL) lalu tempel di sini untuk navigasi di dalam KONVOX.",
+        routePasteBtn: "Tempel Clipboard",
+        routeStartBtn: "Mulai Navigasi",
+        routeClearBtn: "Hapus Rute",
+        routeResolving: "Mengambil jalur rute...",
+        routeParseError: "Link/lokasi tidak terbaca. Pastikan berisi URL Google Maps atau koordinat valid.",
+        routeOfflineFallbackTag: "GARIS OFFLINE",
+        routeRemainingLabel: { dist, eta in "Sisa \(dist) • ETA \(eta)" },
+        routeArrivedText: "Tiba di tujuan!"
     )
 
     static let english = AppStrings(
@@ -545,8 +568,8 @@ struct AppStrings {
         guideStep2Body: "iPhone ↔ iPhone uses low-latency AWDL Network.framework UDP. iPhone ↔ Android bridges via BLE 5.0 L2CAP or by scanning the Road Captain's 5 GHz Wi-Fi QR from Camera.",
         guideStep3Title: "QR Join, Radar Refresh & Pack Overtaking",
         guideStep3Body: "Swap positions anytime; join via QR Scan, Refresh radar, or Room Code. Hazard Ahead pins GPS coordinates and alerts trailing riders within 85m.",
-        guideStep4Title: "Best Phone Placement",
-        guideStep4Body: "Mount your iPhone on the handlebar or front jacket pocket for maximum wireless range.",
+        guideStep4Title: "Phone Placement & Google Maps Route",
+        guideStep4Body: "Mount your iPhone on the handlebar or front jacket pocket for maximum range. Tap Route in the map card to paste any Google Maps link for turn-by-turn navigation inside KONVOX.",
         guideGotItBtn: "Got It, Let's Ride!",
         ttsJoined: { name in "\(name) just joined the convoy" },
         ttsOutOfRange: { name in "\(name) moved out of range" },
@@ -635,7 +658,18 @@ struct AppStrings {
         ttsHazardNearby: { sender, cat, meters in "Heads up, \(cat) spotted by \(sender), about \(meters) meters ahead" },
         ttsCrashIncoming: { sender in "Emergency S O S alert from \(sender)! Check your convoy map right away" },
         ttsStatusUpdate: { sender, status in "Update from \(sender), \(status)" },
-        ttsPinFrom: { sender, label in "\(sender) pinned \(label) on the map" }
+        ttsPinFrom: { sender, label in "\(sender) pinned \(label) on the map" },
+        routeBtn: "Route",
+        routeDialogTitle: "Paste Google Maps Link",
+        routeDialogHint: "Copy a Share Route link from Google Maps (maps.app.goo.gl / URL) and paste it here to navigate inside KONVOX.",
+        routePasteBtn: "Paste Clipboard",
+        routeStartBtn: "Start Navigation",
+        routeClearBtn: "Clear Route",
+        routeResolving: "Resolving road route...",
+        routeParseError: "Could not parse link/location. Paste a Google Maps URL or coordinates.",
+        routeOfflineFallbackTag: "OFFLINE LINE",
+        routeRemainingLabel: { dist, eta in "\(dist) left • ETA \(eta)" },
+        routeArrivedText: "Arrived at destination!"
     )
 
     static func forLanguage(_ language: AppLanguage) -> AppStrings {

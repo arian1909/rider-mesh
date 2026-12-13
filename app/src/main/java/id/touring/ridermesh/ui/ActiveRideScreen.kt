@@ -124,6 +124,8 @@ fun ActiveRideScreen(
     onToggleVoiceAlerts: (Boolean) -> Unit,
     onToggleTwsMuteButton: (Boolean) -> Unit,
     onToggleCrashDetection: (Boolean) -> Unit,
+    onLoadNavigationRoute: (String) -> Unit = {},
+    onClearNavigationRoute: () -> Unit = {},
     onStopRide: () -> Unit
 ) {
     val p = LocalRiderPalette.current
@@ -670,6 +672,9 @@ fun ActiveRideScreen(
                     peers = state.peers,
                     waypoints = state.waypoints,
                     activeSosAlert = state.activeSosAlert,
+                    activeNavRoute = state.activeNavRoute,
+                    isResolvingNavRoute = state.isResolvingNavRoute,
+                    navRouteError = state.navRouteError,
                     tileCacheManager = tileCacheManager,
                     tileCacheRevision = tileCacheRevision,
                     isCachingArea = isCachingArea,
@@ -679,7 +684,9 @@ fun ActiveRideScreen(
                     onRequestCacheArea = onRequestCacheArea,
                     onDropWaypoint = onDropWaypoint,
                     onSendRiderStatus = onSendRiderStatus,
-                    onTriggerManualSos = onTriggerManualSos
+                    onTriggerManualSos = onTriggerManualSos,
+                    onLoadNavigationRoute = onLoadNavigationRoute,
+                    onClearNavigationRoute = onClearNavigationRoute
                 )
 
                 // Quick Voice Signals Card directly accessible on Cockpit

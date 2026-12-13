@@ -273,7 +273,19 @@ data class AppStrings(
     val ttsHazardNearby: (String, String, Int) -> String,
     val ttsCrashIncoming: (String) -> String,
     val ttsStatusUpdate: (String, String) -> String,
-    val ttsPinFrom: (String, String) -> String
+    val ttsPinFrom: (String, String) -> String,
+    // Google Maps Route Navigation
+    val routeBtn: String,
+    val routeDialogTitle: String,
+    val routeDialogHint: String,
+    val routePasteBtn: String,
+    val routeStartBtn: String,
+    val routeClearBtn: String,
+    val routeResolving: String,
+    val routeParseError: String,
+    val routeOfflineFallbackTag: String,
+    val routeRemainingLabel: (String, String) -> String,
+    val routeArrivedText: String
 )
 
 object StringsCatalog {
@@ -403,12 +415,12 @@ object StringsCatalog {
         guideSubtitle = "Suara 100% Offline Mesh • Peta & SOS Hybrid Lintas OS",
         guideStep1Title = "Sambung Headset ke HP Masing-Masing",
         guideStep1Body = "Bebas campur perangkat! TWS, AirPods, headset kabel, atau interkom Bluetooth cukup konek ke HP pemiliknya sendiri.",
-        guideStep2Title = "Wi-Fi Direct 5 GHz + AWDL + BLE Bridge",
-        guideStep2Body = "Android ↔ Android memakai Wi-Fi Direct 5 GHz + UDP tanpa Bluetooth (TWS bebas gangguan). iPhone ↔ Android terhubung otomatis via BLE 5.0 L2CAP atau Scan QR Wi-Fi 5 GHz iPhone di tombol QR, ditambah Relay 4G terenkripsi untuk peta & SOS.",
+        guideStep2Title = "Smart Wi-Fi 5 GHz ↔ 2.4 GHz + BLE Bridge",
+        guideStep2Body = "Android ↔ Android prioritas Wi-Fi Direct 5 GHz (jernih tanpa tabrakan Bluetooth) dengan Smart Auto-Failover ke 2.4 GHz saat rombongan terpisah lebih jauh. iPhone ↔ Android lewat BLE 5.0 L2CAP atau QR Wi-Fi iPhone.",
         guideStep3Title = "Gabung Cepat & Auto-Recovery Road Captain",
         guideStep3Body = "Urutan barisan bebas bertukar; gabung via Scan QR, Segarkan daftar sekitar, atau Kode Room. Jika Road Captain terputus, anggota lain tetap terhubung dan otomatis menyatu kembali saat Road Captain bergabung lagi.",
-        guideStep4Title = "Posisi HP & Tombol Headset",
-        guideStep4Body = "Pasang HP di holder stang atau saku jaket depan untuk jangkauan Wi-Fi 5 GHz & GPS terbaik. Tekan tombol back untuk kembali ke menu sebelumnya tanpa keluar aplikasi.",
+        guideStep4Title = "Posisi HP, Rute Maps & Navigasi",
+        guideStep4Body = "Pasang HP di stang atau saku jaket depan untuk sinyal optimal. Salin/Bagikan link Google Maps ke tombol Rute Maps untuk navigasi belokan langsung di KONVOX. Tekan back untuk mundur menu tanpa keluar aplikasi.",
         guideBatteryBtn = "Buka Pengaturan Baterai Aplikasi Ini",
         guideGotItBtn = "Siap, Mengerti!",
         notifMicMuted = "Mic Di-Mute",
@@ -509,7 +521,18 @@ object StringsCatalog {
         ttsHazardNearby = { sender, cat, meters -> "Hati-hati, ada info $cat dari $sender, sekitar $meters meter di depan" },
         ttsCrashIncoming = { sender -> "Darurat! Sinyal S O S dari $sender. Segera periksa peta konvoi" },
         ttsStatusUpdate = { sender, status -> "Info dari $sender, $status" },
-        ttsPinFrom = { sender, label -> "$sender menandai $label di peta" }
+        ttsPinFrom = { sender, label -> "$sender menandai $label di peta" },
+        routeBtn = "Rute Maps",
+        routeDialogTitle = "Tempel Link Google Maps",
+        routeDialogHint = "Salin link Bagikan Rute dari Google Maps (maps.app.goo.gl / URL) lalu tempel di sini untuk navigasi di dalam KONVOX.",
+        routePasteBtn = "Tempel Clipboard",
+        routeStartBtn = "Mulai Navigasi",
+        routeClearBtn = "Hapus Rute",
+        routeResolving = "Mengambil jalur rute...",
+        routeParseError = "Link/lokasi tidak terbaca. Pastikan berisi URL Google Maps atau koordinat valid.",
+        routeOfflineFallbackTag = "GARIS OFFLINE",
+        routeRemainingLabel = { dist, eta -> "Sisa $dist • ETA $eta" },
+        routeArrivedText = "Tiba di tujuan!"
     )
 
     val english = AppStrings(
@@ -638,12 +661,12 @@ object StringsCatalog {
         guideSubtitle = "100% Offline Voice Mesh • Hybrid Map & Crash SOS",
         guideStep1Title = "Connect Any Headset to Your Own Phone",
         guideStep1Body = "Mix gear freely! TWS earbuds, wired headsets, or Bluetooth helmet intercoms just pair to each rider's own phone.",
-        guideStep2Title = "5 GHz Wi-Fi Direct + AWDL + BLE Bridge",
-        guideStep2Body = "Android ↔ Android runs pure 5 GHz Wi-Fi Direct UDP (zero Bluetooth TWS clash). iPhone ↔ Android links via BLE 5.0 L2CAP or the optional iPhone 5 GHz Wi-Fi QR, plus encrypted 4G relay for long-range map & SOS.",
+        guideStep2Title = "Smart 5 GHz ↔ 2.4 GHz Mesh + BLE Bridge",
+        guideStep2Body = "Android ↔ Android prioritizes 5 GHz Wi-Fi Direct UDP (zero TWS clash) with Smart Anti-Ping-Pong Auto-Failover to 2.4 GHz for longer distance when needed. iPhone ↔ Android links via BLE 5.0 L2CAP or the iPhone Wi-Fi QR.",
         guideStep3Title = "Instant QR Join & Auto Road Captain Failover",
         guideStep3Body = "Overtake freely anytime; join via QR Scan, Refresh radar, or Room Code. If the Road Captain drops, teammates stay connected and auto-merge when the Road Captain rejoins.",
-        guideStep4Title = "Phone Placement & Navigation",
-        guideStep4Body = "Mount your phone on the handlebar or front jacket pocket for top 5 GHz range and GPS lock. Press Back inside active rides to step back safely without exiting.",
+        guideStep4Title = "Phone Placement & Google Maps Route",
+        guideStep4Body = "Mount your phone on the handlebar or front jacket pocket for top range and GPS lock. Paste or Share any Google Maps route link into KONVOX Route for turn-by-turn navigation alongside your convoy radar.",
         guideBatteryBtn = "Open App Battery Settings",
         guideGotItBtn = "Got It, Let's Ride!",
         notifMicMuted = "Mic Muted",
@@ -744,7 +767,18 @@ object StringsCatalog {
         ttsHazardNearby = { sender, cat, meters -> "Heads up, $cat spotted by $sender, about $meters meters ahead" },
         ttsCrashIncoming = { sender -> "Emergency S O S alert from $sender! Check your convoy map right away" },
         ttsStatusUpdate = { sender, status -> "Update from $sender, $status" },
-        ttsPinFrom = { sender, label -> "$sender pinned $label on the map" }
+        ttsPinFrom = { sender, label -> "$sender pinned $label on the map" },
+        routeBtn = "Route",
+        routeDialogTitle = "Paste Google Maps Link",
+        routeDialogHint = "Copy a Share Route link from Google Maps (maps.app.goo.gl / URL) and paste it here to navigate inside KONVOX.",
+        routePasteBtn = "Paste Clipboard",
+        routeStartBtn = "Start Navigation",
+        routeClearBtn = "Clear Route",
+        routeResolving = "Resolving road route...",
+        routeParseError = "Could not parse link/location. Paste a Google Maps URL or coordinates.",
+        routeOfflineFallbackTag = "OFFLINE LINE",
+        routeRemainingLabel = { dist, eta -> "$dist left • ETA $eta" },
+        routeArrivedText = "Arrived at destination!"
     )
 
     fun forLanguage(language: AppLanguage): AppStrings = when (language) {

@@ -59,6 +59,9 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
     @Published var isCachingArea: Bool = false
     @Published var cacheDone: Int = 0
     @Published var cacheTotal: Int = 0
+    @Published var activeNavRoute: ActiveConvoyRoute? = nil
+    @Published var isResolvingNavRoute: Bool = false
+    @Published var navRouteError: String? = nil
     @Published var recentEvents: [String] = []
 
     let localNodeId: String
@@ -72,6 +75,7 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
     private var hazardEngine: HazardProximityEngine!
     private var crashMonitor: CrashDetectionMonitor!
     private let tileCache = MapTileCacheManager()
+    private let routeEngine = ConvoyRouteEngine()
 
     private var webAuthSession: ASWebAuthenticationSession?
     private var pendingPkceVerifier: String?
@@ -272,6 +276,26 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
                 guard let self else { return }
                 self.crashMonitor.onGpsSpeedUpdated(fix.speedKmh)
                 let s = self.strings
+                let navUpdate = self.routeEngine.evaluateProgress(fix: fix, language: self.language)
+                if let navUpdate {
+                    DispatchQueue.main.async {
+                        self.activeNavRoute = navUpdate.route
+                        if let cue = navUpdate.voiceCueToSpeak {
+                            self.appendEventLog("[NAV] \(cue)")
+                        }
+                    }
+                    if let cue = navUpdate.voiceCueToSpeak {
+                        self.audioController.announceRiderCue(cue, risingTone: true)
+                    }
+                    if navUpdate.needsReroute {
+                        let rerouteTarget = navUpdate.route.sourceUrl.isEmpty
+                            ? "\(navUpdate.route.destination.latitude),\(navUpdate.route.destination.longitude)"
+                            : navUpdate.route.sourceUrl
+                        DispatchQueue.main.async {
+                            self.loadNavigationFromMapsLink(rerouteTarget)
+                        }
+                    }
+                }
                 self.hazardEngine.evaluateFix(fix) { wp, dist in
                     let cue = s.ttsHazardNearby(wp.senderName, wp.category.label(s), Int(dist.rounded()))
                     DispatchQueue.main.async { self.appendEventLog("[WARN] \(cue)") }
@@ -960,6 +984,41 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
     func dismissAlertBanner() { latestQuickAlert = nil }
     func dismissSosBanner() { activeSosAlert = nil }
     func dismissStatusBanner() { latestStatusBanner = nil }
+
+    func loadNavigationFromMapsLink(_ rawInput: String) {
+        let trimmed = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        isResolvingNavRoute = true
+        navRouteError = nil
+        let origin = localGpsFix
+        let lang = language
+        routeEngine.resolveAndBuildRoute(
+            rawInput: trimmed,
+            originLat: origin?.latitude,
+            originLon: origin?.longitude,
+            language: lang
+        ) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.isResolvingNavRoute = false
+                switch result {
+                case .success(let route):
+                    self.activeNavRoute = route
+                    self.navRouteError = nil
+                    self.appendEventLog("[NAV] Route -> \(route.destinationName)")
+                case .failure:
+                    self.navRouteError = self.strings.routeParseError
+                }
+            }
+        }
+    }
+
+    func clearNavigationRoute() {
+        routeEngine.clearRoute()
+        activeNavRoute = nil
+        isResolvingNavRoute = false
+        navRouteError = nil
+    }
 
     private func startSweepTimer() {
         heartbeatTimer?.invalidate()

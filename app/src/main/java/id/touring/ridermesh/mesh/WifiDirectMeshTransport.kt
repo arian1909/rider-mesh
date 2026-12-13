@@ -76,10 +76,56 @@ class WifiDirectMeshTransport(
         internal const val CTRL_HELLO: Byte = 0x01
         internal const val CTRL_HELLO_ACK: Byte = 0x02
         internal const val CTRL_BYE: Byte = 0x03
+        internal const val CTRL_SWITCH_BAND: Byte = 0x04
+
+        enum class ActiveRadioBand {
+            BAND_5_GHZ,
+            BAND_24_GHZ
+        }
 
         private const val UDP_KEEPALIVE_INTERVAL_MS = 1_400L
         private const val UDP_PEER_TIMEOUT_MS = 5_500L
         private const val BACKUP_HOST_BASE_WAIT_MS = 9_000L
+        internal const val BAND_SWITCH_COOLDOWN_MS = 180_000L // 3 minutes anti-ping-pong dwell
+        internal const val BAND_5G_DOWNGRADE_SUSTAIN_MS = 7_000L
+        internal const val BAND_24G_UPGRADE_SUSTAIN_MS = 14_000L
+        private const val BAND_SWITCH_GRACE_MS = 14_000L
+
+        /**
+         * Pure state-machine rule check for Adaptive Band Failover ("Don't break what works").
+         */
+        internal fun decideAdaptiveBandSwitch(
+            currentBand: ActiveRadioBand,
+            metrics: MeshRouter.BandQualityMetrics,
+            nowMs: Long,
+            lastSwitchMs: Long,
+            sustainedDegradedSinceMs: Long
+        ): ActiveRadioBand? {
+            if (metrics.totalPeers <= 0) return null
+            if (nowMs - lastSwitchMs < BAND_SWITCH_COOLDOWN_MS) return null
+            // Majority vote (> 50% of active Wi-Fi Direct peers degraded) prevents 1 outlier breaking the pack
+            if (metrics.degradedPeers * 2 <= metrics.totalPeers) return null
+
+            val badDuration = if (sustainedDegradedSinceMs > 0L) (nowMs - sustainedDegradedSinceMs) else 0L
+            return when (currentBand) {
+                ActiveRadioBand.BAND_5_GHZ -> {
+                    if (badDuration >= BAND_5G_DOWNGRADE_SUSTAIN_MS &&
+                        (metrics.maxAudioLossPct >= 14 || metrics.avgRttMs >= 115)
+                    ) {
+                        ActiveRadioBand.BAND_24_GHZ
+                    } else null
+                }
+
+                ActiveRadioBand.BAND_24_GHZ -> {
+                    // Asymmetric rule: stay on 2.4 GHz if audio is already clean; only return to 5 GHz on heavy 2.4 GHz interference
+                    if (badDuration >= BAND_24G_UPGRADE_SUSTAIN_MS &&
+                        (metrics.avgRttMs >= 120 || metrics.maxAudioLossPct >= 15)
+                    ) {
+                        ActiveRadioBand.BAND_5_GHZ
+                    } else null
+                }
+            }
+        }
 
         /**
          * Generates an AOSP-valid Wi-Fi Direct SSID (`^DIRECT-[A-Za-z0-9]{2}.*`, <= 32 chars).
@@ -266,7 +312,12 @@ class WifiDirectMeshTransport(
     private var hadGroupConnectionThisSession: Boolean = false
     private var lastDisconnectedMs: Long = 0L
     private var sessionStartMs: Long = 0L
-    private var hostBandStage: Int = 0 // 0 = 5745 MHz UNII-3, 1 = 5 GHz Band Auto, 2 = Any Band Auto
+    private var activeBand: ActiveRadioBand = ActiveRadioBand.BAND_5_GHZ
+    private var hostBandStage: Int = 0 // 0 = 5745 MHz UNII-3, 1 = 5 GHz Band, 2 = 2.4 GHz Band, 3 = Auto
+    private var lastBandSwitchMs: Long = 0L
+    private var sustainedDegradedSinceMs: Long = 0L
+    private var bandSwitchGraceUntilMs: Long = 0L
+    private var bandSwitchingNoticeUntilMs: Long = 0L
     private var legacyConnectingAddress: String? = null
 
     private val p2pReceiver = object : BroadcastReceiver() {
@@ -341,10 +392,15 @@ class WifiDirectMeshTransport(
         activeConvoy = config
         localRiderName = riderName.ifBlank { "Rider" }
         actingAsHost = config.isCreator && !config.preferJoinExistingFirst
+        activeBand = ActiveRadioBand.BAND_5_GHZ
         hostBandStage = 0
         hadGroupConnectionThisSession = false
         lastDisconnectedMs = 0L
         lastAdvertisedPeerCount = -1
+        lastBandSwitchMs = 0L
+        sustainedDegradedSinceMs = 0L
+        bandSwitchGraceUntilMs = 0L
+        bandSwitchingNoticeUntilMs = 0L
         sessionStartMs = System.currentTimeMillis()
         lastActionAttemptMs = 0L
 
@@ -603,12 +659,17 @@ class WifiDirectMeshTransport(
                 when (bandStage) {
                     0 -> cfgBuilder.setGroupOperatingFrequency(5745) // Long-range UNII-3 5 GHz channel 149
                     1 -> cfgBuilder.setGroupOperatingBand(WifiP2pConfig.GROUP_OWNER_BAND_5GHZ)
+                    2 -> {
+                        activeBand = ActiveRadioBand.BAND_24_GHZ
+                        cfgBuilder.setGroupOperatingBand(WifiP2pConfig.GROUP_OWNER_BAND_2GHZ)
+                    }
                     else -> cfgBuilder.setGroupOperatingBand(WifiP2pConfig.GROUP_OWNER_BAND_AUTO)
                 }
                 val p2pCfg = cfgBuilder.build()
 
                 mgr.createGroup(ch, p2pCfg, object : WifiP2pManager.ActionListener {
                     override fun onSuccess() {
+                        if (bandStage <= 1) activeBand = ActiveRadioBand.BAND_5_GHZ
                         registerLocalDnsSdService(config)
                         scope.launch {
                             delay(450L)
@@ -617,7 +678,7 @@ class WifiDirectMeshTransport(
                     }
 
                     override fun onFailure(reason: Int) {
-                        if (bandStage < 2) {
+                        if (bandStage < 3) {
                             val nextStage = bandStage + 1
                             hostBandStage = nextStage
                             scope.launch {
@@ -1007,6 +1068,23 @@ class WifiDirectMeshTransport(
                                 }
                             }
                         }
+
+                        CTRL_SWITCH_BAND -> {
+                            // GO is moving between 5 GHz <-> 2.4 GHz; pause backup failover so client tracks seamlessly
+                            val now = System.currentTimeMillis()
+                            val targetBand = if (ctrl.frequencyMhz in 2400..2500) {
+                                ActiveRadioBand.BAND_24_GHZ
+                            } else {
+                                ActiveRadioBand.BAND_5_GHZ
+                            }
+                            activeBand = targetBand
+                            bandSwitchGraceUntilMs = now + BAND_SWITCH_GRACE_MS
+                            bandSwitchingNoticeUntilMs = now + 6_000L
+                            sustainedDegradedSinceMs = 0L
+                            scope.launch(Dispatchers.Main.immediate) {
+                                updateStatusLabel()
+                            }
+                        }
                     }
                 } else {
                     val matchedPeer = udpPeers.values.firstOrNull {
@@ -1190,6 +1268,103 @@ class WifiDirectMeshTransport(
     }
 
     /**
+     * Evaluates adaptive Wi-Fi Direct band steering (5 GHz <-> 2.4 GHz) from live MeshRouter metrics.
+     */
+    fun evaluateSmartBandFailover(metrics: MeshRouter.BandQualityMetrics) {
+        val active = activeConvoy ?: return
+        if (!p2pConnected || !isGroupOwnerNow) {
+            sustainedDegradedSinceMs = 0L
+            return
+        }
+        val now = System.currentTimeMillis()
+        val majorityDegraded = metrics.totalPeers > 0 &&
+            (metrics.degradedPeers * 2 > metrics.totalPeers) &&
+            (metrics.maxAudioLossPct >= 14 || metrics.avgRttMs >= 115)
+
+        if (!majorityDegraded) {
+            sustainedDegradedSinceMs = 0L
+            return
+        }
+        if (sustainedDegradedSinceMs == 0L) {
+            sustainedDegradedSinceMs = now
+        }
+
+        val nextBand = decideAdaptiveBandSwitch(
+            currentBand = activeBand,
+            metrics = metrics,
+            nowMs = now,
+            lastSwitchMs = lastBandSwitchMs,
+            sustainedDegradedSinceMs = sustainedDegradedSinceMs
+        ) ?: return
+
+        triggerCoordinatedBandSwitch(active, nextBand)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun triggerCoordinatedBandSwitch(active: ConvoyConfig, nextBand: ActiveRadioBand) {
+        val mgr = wifiP2pManager ?: return
+        val ch = channel ?: return
+        val sock = udpSocket
+        val now = System.currentTimeMillis()
+
+        lastBandSwitchMs = now
+        sustainedDegradedSinceMs = 0L
+        activeBand = nextBand
+        hostBandStage = if (nextBand == ActiveRadioBand.BAND_24_GHZ) 2 else 0
+        bandSwitchingNoticeUntilMs = now + 6_000L
+        updateStatusLabel()
+
+        val freqHint = if (nextBand == ActiveRadioBand.BAND_24_GHZ) 2437 else 5745
+        val switchFrame = encodeControlFrame(
+            kind = CTRL_SWITCH_BAND,
+            convoyId = active.convoyId,
+            pinVerifier = active.pinVerifier,
+            nodeId = localNodeId,
+            riderName = localRiderName,
+            frequencyMhz = freqHint
+        )
+        val targets = udpPeers.values.map { it.address to it.port }
+
+        scope.launch {
+            // Burst CTRL_SWITCH_BAND 3x so all clients hold off backup election and jump smoothly
+            if (sock != null && targets.isNotEmpty()) {
+                repeat(3) {
+                    udpSendExecutor.execute {
+                        for ((addr, port) in targets) {
+                            try {
+                                sock.send(DatagramPacket(switchFrame, switchFrame.size, addr, port))
+                            } catch (_: Exception) {
+                            }
+                        }
+                    }
+                    delay(50L)
+                }
+            }
+            delay(200L)
+            if (activeConvoy?.convoyId != active.convoyId) return@launch
+
+            clearLocalDnsSdService()
+            handleGroupLost()
+            try {
+                mgr.removeGroup(ch, object : WifiP2pManager.ActionListener {
+                    override fun onSuccess() {
+                        if (activeConvoy?.convoyId == active.convoyId) {
+                            createHostGroup(active, bandStage = hostBandStage)
+                        }
+                    }
+
+                    override fun onFailure(reason: Int) {
+                        if (activeConvoy?.convoyId == active.convoyId) {
+                            createHostGroup(active, bandStage = hostBandStage)
+                        }
+                    }
+                })
+            } catch (_: SecurityException) {
+            }
+        }
+    }
+
+    /**
      * Promotes a client to Wi-Fi Direct Group Owner cleanly:
      * - If rejoining an existing room as returning creator (`preferJoinExistingFirst`), wait 5s first
      *   to connect straight to a remaining backup host before spinning up a new group.
@@ -1197,6 +1372,7 @@ class WifiDirectMeshTransport(
      *   so remaining riders stay connected and visible in Lobby scans.
      */
     private fun shouldPromoteToBackupHost(active: ConvoyConfig, now: Long): Boolean {
+        if (now < bandSwitchGraceUntilMs) return false
         if (active.isCreator && !active.preferJoinExistingFirst) return true
 
         val refStart = maxOf(sessionStartMs, lastDisconnectedMs)
@@ -1288,9 +1464,12 @@ class WifiDirectMeshTransport(
         val bandLabel = when {
             groupFrequencyMhz >= 4900 -> "5 GHz (${groupFrequencyMhz} MHz)"
             groupFrequencyMhz > 0 -> "2.4 GHz (${groupFrequencyMhz} MHz)"
+            activeBand == ActiveRadioBand.BAND_24_GHZ -> "2.4 GHz"
             else -> "5 GHz"
         }
+        val now = System.currentTimeMillis()
         _transportStatusText.value = when {
+            now < bandSwitchingNoticeUntilMs -> "Smart Switch ke $bandLabel..."
             !p2pConnected && actingAsHost -> "Menyiapkan Grup Wi-Fi Direct $bandLabel..."
             !p2pConnected -> "Menghubungkan ke Grup Road Captain..."
             count == 0 && isGroupOwnerNow -> "Wi-Fi Direct $bandLabel Siap (Menunggu Rider)"

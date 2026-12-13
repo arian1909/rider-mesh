@@ -194,4 +194,47 @@ class MeshRouterTest {
         router.onPacketReceived("ep_b", alertSeq2, 1_500L)
         assertEquals(1, alerts.size)
     }
+
+    @Test
+    fun outOfRangeVoiceDoesNotSpamWhenMqttRelayContinuesOrRfFlaps() {
+        val outOfRangeEvents = mutableListOf<RiderPeer>()
+        val rejoinedEvents = mutableListOf<RiderPeer>()
+
+        val router = MeshRouter(
+            rawLocalNodeId = "aaaa1111",
+            sendToDirectEndpoints = { _, _ -> },
+            onPeerOutOfRange = { outOfRangeEvents += it },
+            onPeerRejoined = { rejoinedEvents += it }
+        )
+
+        // Connected via direct Wi-Fi Direct
+        router.onDirectEndpointConnected("wfd:bbbb2222", "bbbb2222", "Andi", 1_000L)
+        router.onDirectEndpointDisconnected("wfd:bbbb2222")
+
+        // Exceeds 7.5s local timeout -> announces out of range ONCE
+        router.sweepAndSnapshotPeers(10_000L)
+        assertEquals(1, outOfRangeEvents.size)
+
+        // Ongoing MQTT telemetry packets every 2s MUST NOT reset out-of-range flag or cause repeated spam!
+        val fakeGps = MeshPacket(
+            type = MeshPacket.TYPE_GPS_TELEMETRY,
+            originNodeId = "bbbb2222",
+            seqNum = 10,
+            hopCount = 1,
+            remainingTtl = 4,
+            payload = byteArrayOf(1, 2, 3, 4)
+        ).encode()
+        router.onPacketReceived(MeshRouter.INTERNET_RELAY_ENDPOINT_ID, fakeGps, 12_000L)
+        router.sweepAndSnapshotPeers(12_500L)
+        router.onPacketReceived(MeshRouter.INTERNET_RELAY_ENDPOINT_ID, fakeGps.copyOf(), 14_000L)
+        router.sweepAndSnapshotPeers(15_000L)
+        assertEquals(1, outOfRangeEvents.size)
+
+        // Even if peer flaps back briefly and disconnects within 45s cooldown -> must NOT spam out-of-range TTS!
+        router.onDirectEndpointConnected("wfd:bbbb2222", "bbbb2222", "Andi", 20_000L)
+        router.onDirectEndpointDisconnected("wfd:bbbb2222")
+        router.sweepAndSnapshotPeers(30_000L)
+        assertEquals(1, outOfRangeEvents.size)
+        assertEquals(1, rejoinedEvents.size)
+    }
 }

@@ -65,4 +65,82 @@ class WifiDirectMeshTransportTest {
         assertTrue(wifiQr.startsWith("WIFI:T:WPA;S:DIRECT-KV-"))
         assertTrue(wifiQr.endsWith(";;"))
     }
+
+    @Test
+    fun adaptiveBandFailoverEnforcesMajorityVoteSustainCooldownAndAsymmetricRule() {
+        // 1 of 3 peers degraded (minority) -> NEVER switch whole convoy
+        val minorityBad = MeshRouter.BandQualityMetrics(totalPeers = 3, degradedPeers = 1, avgRttMs = 45, maxAudioLossPct = 20)
+        assertEquals(
+            null,
+            WifiDirectMeshTransport.decideAdaptiveBandSwitch(
+                currentBand = WifiDirectMeshTransport.Companion.ActiveRadioBand.BAND_5_GHZ,
+                metrics = minorityBad,
+                nowMs = 300_000L,
+                lastSwitchMs = 0L,
+                sustainedDegradedSinceMs = 200_000L
+            )
+        )
+
+        // Majority bad (2 of 3), but only for 4s (< 7s sustain) -> hold
+        val majorityBad = MeshRouter.BandQualityMetrics(totalPeers = 3, degradedPeers = 2, avgRttMs = 135, maxAudioLossPct = 22)
+        assertEquals(
+            null,
+            WifiDirectMeshTransport.decideAdaptiveBandSwitch(
+                currentBand = WifiDirectMeshTransport.Companion.ActiveRadioBand.BAND_5_GHZ,
+                metrics = majorityBad,
+                nowMs = 304_000L,
+                lastSwitchMs = 0L,
+                sustainedDegradedSinceMs = 300_000L
+            )
+        )
+
+        // Sustained >= 7s -> downgrade 5 GHz -> 2.4 GHz
+        assertEquals(
+            WifiDirectMeshTransport.Companion.ActiveRadioBand.BAND_24_GHZ,
+            WifiDirectMeshTransport.decideAdaptiveBandSwitch(
+                currentBand = WifiDirectMeshTransport.Companion.ActiveRadioBand.BAND_5_GHZ,
+                metrics = majorityBad,
+                nowMs = 308_000L,
+                lastSwitchMs = 0L,
+                sustainedDegradedSinceMs = 300_000L
+            )
+        )
+
+        // Asymmetric rule: if on 2.4 GHz and audio is healthy, stay on 2.4 GHz (don't break what works!)
+        val clean24 = MeshRouter.BandQualityMetrics(totalPeers = 3, degradedPeers = 0, avgRttMs = 28, maxAudioLossPct = 0)
+        assertEquals(
+            null,
+            WifiDirectMeshTransport.decideAdaptiveBandSwitch(
+                currentBand = WifiDirectMeshTransport.Companion.ActiveRadioBand.BAND_24_GHZ,
+                metrics = clean24,
+                nowMs = 700_000L,
+                lastSwitchMs = 308_000L,
+                sustainedDegradedSinceMs = 0L
+            )
+        )
+
+        // Inside 3-minute cooldown -> blocked even under heavy interference
+        assertEquals(
+            null,
+            WifiDirectMeshTransport.decideAdaptiveBandSwitch(
+                currentBand = WifiDirectMeshTransport.Companion.ActiveRadioBand.BAND_24_GHZ,
+                metrics = majorityBad,
+                nowMs = 400_000L,
+                lastSwitchMs = 308_000L,
+                sustainedDegradedSinceMs = 380_000L
+            )
+        )
+
+        // After 3-minute cooldown AND >= 14s sustained heavy 2.4 GHz interference -> switch back to 5 GHz
+        assertEquals(
+            WifiDirectMeshTransport.Companion.ActiveRadioBand.BAND_5_GHZ,
+            WifiDirectMeshTransport.decideAdaptiveBandSwitch(
+                currentBand = WifiDirectMeshTransport.Companion.ActiveRadioBand.BAND_24_GHZ,
+                metrics = majorityBad,
+                nowMs = 520_000L,
+                lastSwitchMs = 308_000L,
+                sustainedDegradedSinceMs = 500_000L
+            )
+        )
+    }
 }

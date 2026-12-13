@@ -35,11 +35,20 @@ class MeshRouter(
         private const val DEDUP_AUDIO_WINDOW_PER_PEER = 320
         private const val DEDUP_CONTROL_WINDOW_PER_PEER = 2048
         private const val ALERT_DELIVERY_COOLDOWN_MS = 4_000L
+        private const val OUT_OF_RANGE_ANNOUNCE_COOLDOWN_MS = 45_000L
+        private const val REJOIN_ANNOUNCE_COOLDOWN_MS = 25_000L
         const val INTERNET_RELAY_ENDPOINT_ID = "relay:mqtt"
         const val PEER_SPEAKING_TIMEOUT_MS = 380L
         const val PEER_OUT_OF_RANGE_TIMEOUT_MS = 7_500L
         const val RELAY_OUT_OF_RANGE_TIMEOUT_MS = 22_000L
     }
+
+    data class BandQualityMetrics(
+        val totalPeers: Int,
+        val degradedPeers: Int,
+        val avgRttMs: Int,
+        val maxAudioLossPct: Int
+    )
 
     private val endpointToNodeId = LinkedHashMap<String, String>()
     private val nodeIdToEndpoint = LinkedHashMap<String, String>()
@@ -67,6 +76,13 @@ class MeshRouter(
         var lastLocalMeshSeenMs: Long = 0L,
         var lastInternetRelaySeenMs: Long = 0L,
         var isOutOfRangeNotified: Boolean = false,
+        var lastOutOfRangeAnnouncedMs: Long = 0L,
+        var lastRejoinAnnouncedMs: Long = 0L,
+        var lastAudioSeqExpected: Int = -1,
+        var recentAudioReceivedCount: Int = 0,
+        var recentAudioExpectedCount: Int = 0,
+        var recentAudioLossPct: Int = 0,
+        var audioQualityWindowStartMs: Long = 0L,
         var latitude: Double? = null,
         var longitude: Double? = null,
         var speedKmh: Float = 0f,
@@ -113,7 +129,8 @@ class MeshRouter(
             if (initialDisplayName.isNotBlank()) {
                 existing.displayName = initialDisplayName
             }
-            if (wasOutOfRange) {
+            if (wasOutOfRange && (existing.lastRejoinAnnouncedMs == 0L || (nowMs - existing.lastRejoinAnnouncedMs >= REJOIN_ANNOUNCE_COOLDOWN_MS))) {
+                existing.lastRejoinAnnouncedMs = nowMs
                 onPeerRejoined(toImmutablePeer(existing, nowMs))
             }
         }
@@ -306,6 +323,7 @@ class MeshRouter(
             peer.lastInternetRelaySeenMs = nowMs
         } else {
             peer.lastLocalMeshSeenMs = nowMs
+            peer.isOutOfRangeNotified = false
             val relayNeighborNodeId = endpointToNodeId[fromEndpointId]
             val isDirectOrigin = (relayNeighborNodeId == packet.originNodeId) || packet.hopCount == 1
             if (isDirectOrigin && nodeIdToEndpoint.containsKey(packet.originNodeId)) {
@@ -315,11 +333,10 @@ class MeshRouter(
                 peer.hopCount = packet.hopCount.coerceAtLeast(2)
                 peer.viaNodeId = relayNeighborNodeId
             }
-        }
-        peer.isOutOfRangeNotified = false
-
-        if (wasOutOfRange && !fromRelay) {
-            onPeerRejoined(toImmutablePeer(peer, nowMs))
+            if (wasOutOfRange && (peer.lastRejoinAnnouncedMs == 0L || (nowMs - peer.lastRejoinAnnouncedMs >= REJOIN_ANNOUNCE_COOLDOWN_MS))) {
+                peer.lastRejoinAnnouncedMs = nowMs
+                onPeerRejoined(toImmutablePeer(peer, nowMs))
+            }
         }
 
         // Deduplicate BEFORE local delivery & forwarding
@@ -330,6 +347,7 @@ class MeshRouter(
         when (packet.type) {
             MeshPacket.TYPE_AUDIO_OPUS -> {
                 peer.lastAudioPacketMs = nowMs
+                updateAudioLossWindow(peer, packet.seqNum, nowMs)
                 onRemoteAudioFrame(packet.originNodeId, packet.seqNum, packet.payload)
             }
 
@@ -478,16 +496,17 @@ class MeshRouter(
             val hasActiveRelay = relaySilence <= RELAY_OUT_OF_RANGE_TIMEOUT_MS
 
             if (!hasDirectLink && localSilence > PEER_OUT_OF_RANGE_TIMEOUT_MS) {
-                if (!rec.isOutOfRangeNotified) {
-                    rec.isOutOfRangeNotified = true
+                val cooldownOk = rec.lastOutOfRangeAnnouncedMs == 0L ||
+                    (nowMs - rec.lastOutOfRangeAnnouncedMs) >= OUT_OF_RANGE_ANNOUNCE_COOLDOWN_MS
+                if (!rec.isOutOfRangeNotified && cooldownOk) {
+                    rec.lastOutOfRangeAnnouncedMs = nowMs
                     onPeerOutOfRange(toImmutablePeer(rec, nowMs))
                 }
-            } else if (hasDirectLink) {
+                rec.isOutOfRangeNotified = true
+            } else if (hasDirectLink && localSilence <= PEER_OUT_OF_RANGE_TIMEOUT_MS) {
                 rec.hopCount = 1
                 rec.viaNodeId = null
-                if (hasActiveRelay || localSilence <= PEER_OUT_OF_RANGE_TIMEOUT_MS) {
-                    rec.isOutOfRangeNotified = false
-                }
+                rec.isOutOfRangeNotified = false
             }
 
             list.add(toImmutablePeer(rec, nowMs))
@@ -513,6 +532,63 @@ class MeshRouter(
 
     @Synchronized
     fun directNeighborCount(): Int = endpointToNodeId.size
+
+    @Synchronized
+    fun snapshotBandQuality(endpointPrefix: String = "wfd:", nowMs: Long = System.currentTimeMillis()): BandQualityMetrics {
+        val wfdNodes = endpointToNodeId.entries
+            .filter { it.key.startsWith(endpointPrefix) }
+            .mapNotNull { knownPeers[it.value] }
+            .distinctBy { it.nodeId }
+        if (wfdNodes.isEmpty()) return BandQualityMetrics(0, 0, 0, 0)
+
+        var degraded = 0
+        var rttSum = 0
+        var rttCount = 0
+        var maxLoss = 0
+        for (rec in wfdNodes) {
+            val lossRecent = if (nowMs - rec.lastAudioPacketMs <= 4_500L) rec.recentAudioLossPct else 0
+            if (lossRecent > maxLoss) maxLoss = lossRecent
+            if (rec.rttMs > 0) {
+                rttSum += rec.rttMs
+                rttCount++
+            }
+            if (rec.rttMs >= 115 || lossRecent >= 14) {
+                degraded++
+            }
+        }
+        val avgRtt = if (rttCount > 0) rttSum / rttCount else 0
+        return BandQualityMetrics(
+            totalPeers = wfdNodes.size,
+            degradedPeers = degraded,
+            avgRttMs = avgRtt,
+            maxAudioLossPct = maxLoss
+        )
+    }
+
+    private fun updateAudioLossWindow(peer: MutablePeerRecord, seqNum: Int, nowMs: Long) {
+        if (peer.audioQualityWindowStartMs == 0L || nowMs - peer.audioQualityWindowStartMs >= 3_500L) {
+            if (peer.recentAudioExpectedCount >= 12) {
+                val lost = (peer.recentAudioExpectedCount - peer.recentAudioReceivedCount).coerceAtLeast(0)
+                peer.recentAudioLossPct = ((lost * 100) / peer.recentAudioExpectedCount).coerceIn(0, 100)
+            } else {
+                peer.recentAudioLossPct = 0
+            }
+            peer.audioQualityWindowStartMs = nowMs
+            peer.recentAudioReceivedCount = 0
+            peer.recentAudioExpectedCount = 0
+            peer.lastAudioSeqExpected = seqNum
+        }
+
+        val delta = if (peer.lastAudioSeqExpected >= 0) {
+            val raw = ((seqNum - peer.lastAudioSeqExpected) shl 16) shr 16
+            raw.coerceIn(1, 25)
+        } else {
+            1
+        }
+        peer.recentAudioExpectedCount += delta
+        peer.recentAudioReceivedCount += 1
+        peer.lastAudioSeqExpected = seqNum
+    }
 
     private fun isRelayBridgeableType(type: Byte): Boolean = when (type) {
         MeshPacket.TYPE_HEARTBEAT,

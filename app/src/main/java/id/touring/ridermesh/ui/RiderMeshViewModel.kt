@@ -713,6 +713,14 @@ class RiderMeshViewModel(application: Application) : AndroidViewModel(applicatio
         MeshIntercomService.triggerManualSos()
     }
 
+    fun loadNavigationFromMapsLink(rawInput: String) {
+        MeshIntercomService.setNavigationFromMapsLink(rawInput, _language.value)
+    }
+
+    fun clearNavigationRoute() {
+        MeshIntercomService.clearNavigationRoute()
+    }
+
     private fun publishLobbyConvoys() {
         val combined = lobbyWifiDirect.discoveredConvoys.value + lobbyBleBridge.discoveredConvoys.value
         val deduplicated = combined

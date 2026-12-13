@@ -195,5 +195,49 @@ final class RiderMeshTests: XCTestCase {
         XCTAssertEqual(wfdDecoded?.nodeId, "ab12cd34")
         XCTAssertEqual(wfdDecoded?.riderName, "Arian NMAX")
         XCTAssertEqual(wfdDecoded?.frequencyMhz, 5745)
+
+        // Verify Out-of-Range Anti-Spam when MQTT Relay stays active
+        var outCount = 0
+        let antiSpamRouter = MeshRouter(
+            rawLocalNodeId: "aaaa1111",
+            sendToDirectEndpoints: { _, _ in },
+            onPeerOutOfRange: { _ in outCount += 1 }
+        )
+        antiSpamRouter.onDirectEndpointConnected(endpointId: "wfd:bbbb", peerNodeIdRaw: "bbbb2222", initialDisplayName: "Andi", nowMs: 1_000)
+        antiSpamRouter.onDirectEndpointDisconnected(endpointId: "wfd:bbbb")
+        _ = antiSpamRouter.sweepAndSnapshotPeers(nowMs: 10_000)
+        XCTAssertEqual(outCount, 1)
+
+        let relayGps = MeshPacket(
+            type: MeshPacket.typeGpsTelemetry,
+            originNodeId: "bbbb2222",
+            seqNum: 55,
+            hopCount: 1,
+            remainingTtl: 4,
+            payload: MeshPacket.encodeGpsPayload(fix: fix)
+        ).encode()
+        antiSpamRouter.onPacketReceived(fromEndpointId: MeshRouter.internetRelayEndpointId, rawBytes: relayGps, nowMs: 12_000)
+        _ = antiSpamRouter.sweepAndSnapshotPeers(nowMs: 13_000)
+        XCTAssertEqual(outCount, 1)
+
+        // Verify Google Maps Share Link Parser + OSRM Route Parser
+        let mapsSample = "Rute sunmori\nhttps://www.google.com/maps/dir/Jakarta/Puncak+Pass/@-6.7024,106.9942,12z/data=!3d-6.7024!4d106.9942"
+        let parsedMap = ConvoyRouteParser.parseGoogleMapsUrl(mapsSample)
+        XCTAssertNotNil(parsedMap.coordinates)
+        XCTAssertEqual(parsedMap.coordinates?.latitude ?? 0, -6.7024, accuracy: 0.001)
+        XCTAssertEqual(parsedMap.displayLabel, "Puncak Pass")
+
+        let osrmJson = #"{"code":"Ok","routes":[{"distance":1500,"duration":120,"geometry":{"coordinates":[[106.8,-6.2],[106.99,-6.7]]},"legs":[{"steps":[{"distance":1500,"duration":120,"name":"Jl. Raya Puncak","maneuver":{"type":"turn","modifier":"right","location":[106.8,-6.2]}}]}]}]}"#
+        let parsedOsrm = ConvoyRouteParser.parseOsrmRouteJson(
+            Data(osrmJson.utf8),
+            destinationName: "Puncak Pass",
+            destination: NavGeoPoint(latitude: -6.7024, longitude: 106.9942),
+            waypoints: [],
+            sourceUrl: mapsSample,
+            language: .indonesian
+        )
+        XCTAssertNotNil(parsedOsrm)
+        XCTAssertEqual(parsedOsrm?.polyline.count, 2)
+        XCTAssertTrue(parsedOsrm?.steps.first?.instructionId.contains("Belok kanan") == true)
     }
 }

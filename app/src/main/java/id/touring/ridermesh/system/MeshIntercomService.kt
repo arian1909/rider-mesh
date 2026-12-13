@@ -48,7 +48,9 @@ import id.touring.ridermesh.model.RiderStatusType
 import id.touring.ridermesh.model.SosAlertEvent
 import id.touring.ridermesh.model.SosStateType
 import id.touring.ridermesh.model.WaypointCategory
+import id.touring.ridermesh.navigation.ActiveNavRouteState
 import id.touring.ridermesh.navigation.ConvoyLocationEngine
+import id.touring.ridermesh.navigation.ConvoyRouteEngine
 import id.touring.ridermesh.navigation.GeoMath
 import id.touring.ridermesh.relay.EncryptedMqttRelayTransport
 import id.touring.ridermesh.safety.CrashCountdownUiState
@@ -97,6 +99,9 @@ data class RideSessionUiState(
     val crashCountdown: CrashCountdownUiState = CrashCountdownUiState(),
     val latestQuickAlert: IncomingQuickAlert? = null,
     val latestActionNotice: ActionNoticeBanner? = null,
+    val activeNavRoute: ActiveNavRouteState? = null,
+    val isResolvingNavRoute: Boolean = false,
+    val navRouteError: String? = null,
     val recentEvents: List<String> = emptyList()
 )
 
@@ -121,6 +126,52 @@ class MeshIntercomService : Service() {
 
         @Volatile
         private var instance: MeshIntercomService? = null
+
+        private val routeEngine = ConvoyRouteEngine()
+        private val navScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        fun setNavigationFromMapsLink(rawInput: String, language: AppLanguage) {
+            val trimmed = rawInput.trim()
+            if (trimmed.isEmpty()) return
+            _uiState.update { it.copy(isResolvingNavRoute = true, navRouteError = null) }
+            navScope.launch {
+                val originFix = _uiState.value.localGpsFix
+                val result = routeEngine.resolveAndBuildRoute(
+                    rawInput = trimmed,
+                    originLat = originFix?.latitude,
+                    originLon = originFix?.longitude,
+                    language = language
+                )
+                result.onSuccess { route ->
+                    _uiState.update {
+                        it.copy(
+                            activeNavRoute = route,
+                            isResolvingNavRoute = false,
+                            navRouteError = null
+                        )
+                    }
+                    instance?.appendEventLog("[NAV] Route -> ${route.destinationName}")
+                }.onFailure {
+                    _uiState.update {
+                        it.copy(
+                            isResolvingNavRoute = false,
+                            navRouteError = StringsCatalog.forLanguage(language).routeParseError
+                        )
+                    }
+                }
+            }
+        }
+
+        fun clearNavigationRoute() {
+            routeEngine.clearRoute()
+            _uiState.update {
+                it.copy(
+                    activeNavRoute = null,
+                    isResolvingNavRoute = false,
+                    navRouteError = null
+                )
+            }
+        }
 
         fun startRide(context: Context, config: ConvoyConfig) {
             val intent = Intent(context, MeshIntercomService::class.java).apply {
@@ -363,9 +414,25 @@ class MeshIntercomService : Service() {
         locationEngine = ConvoyLocationEngine(
             context = this,
             onFixUpdated = { fix ->
-                _uiState.update { it.copy(localGpsFix = fix) }
-                crashMonitor.onGpsSpeedUpdated(fix.speedKmh)
                 val s = currentStrings()
+                val navUpdate = routeEngine.evaluateProgress(fix, prefs.language)
+                _uiState.update {
+                    it.copy(
+                        localGpsFix = fix,
+                        activeNavRoute = navUpdate?.routeState ?: it.activeNavRoute
+                    )
+                }
+                crashMonitor.onGpsSpeedUpdated(fix.speedKmh)
+                navUpdate?.voiceCueToSpeak?.let { cue ->
+                    appendEventLog("[NAV] $cue")
+                    audioController.announceRiderCue(cue, risingTone = true)
+                }
+                if (navUpdate?.needsReroute == true) {
+                    val rerouteInput = navUpdate.routeState.sourceUrl.ifBlank {
+                        "${navUpdate.routeState.destination.latitude},${navUpdate.routeState.destination.longitude}"
+                    }
+                    setNavigationFromMapsLink(rerouteInput, prefs.language)
+                }
                 hazardEngine.evaluateFix(fix) { wp, distMeters ->
                     vibrateNotice()
                     val cue = s.ttsHazardNearby(wp.senderName, wp.category.label(s), distMeters.roundToInt())
@@ -531,6 +598,7 @@ class MeshIntercomService : Service() {
 
                 if (tick % 3 == 0) {
                     sendImmediateHeartbeat()
+                    meshTransport.evaluateSmartBandFailover(meshRouter.snapshotBandQuality())
                     val activePeers = peersSnapshot.count {
                         it.connectionState != PeerConnectionState.OUT_OF_RANGE_WAITING
                     }
