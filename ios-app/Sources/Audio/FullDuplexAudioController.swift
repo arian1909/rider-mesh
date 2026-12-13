@@ -24,7 +24,7 @@ final class FullDuplexAudioController: ObservableObject {
     @Published private(set) var isTransmittingVoice: Bool = false
 
     let dspProcessor = MotorcycleDspProcessor()
-    let opusEngine = OpusCodecEngine()
+    let opusEngine = OpusCodecEngine(minStartBufferFrames: 2)
 
     private let onEncodedVoiceFrame: (Int, Data) -> Void
     private var engine: AVAudioEngine?
@@ -239,7 +239,8 @@ final class FullDuplexAudioController: ObservableObject {
         var pendingSamples: [Int16] = []
         pendingSamples.reserveCapacity(MotorcycleDspProcessor.frameSamples * 2)
 
-        inputNode.installTap(onBus: 0, bufferSize: 1024, format: hwFormat) { [weak self] buffer, _ in
+        let tapBufferSize = AVAudioFrameCount(max(256, Int((hwFormat.sampleRate * 0.02).rounded())))
+        inputNode.installTap(onBus: 0, bufferSize: tapBufferSize, format: hwFormat) { [weak self] buffer, _ in
             guard let self, let converter = self.inputConverter else { return }
             let ratio = Double(MotorcycleDspProcessor.sampleRate) / max(1.0, hwFormat.sampleRate)
             let outCapacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 64
@@ -307,8 +308,8 @@ final class FullDuplexAudioController: ObservableObject {
 
     private func startPlayoutLoop(player: AVAudioPlayerNode) {
         playoutTimer?.cancel()
-        let timer = DispatchSource.makeTimerSource(queue: playoutQueue)
-        timer.schedule(deadline: .now(), repeating: .milliseconds(20))
+        let timer = DispatchSource.makeTimerSource(flags: .strict, queue: playoutQueue)
+        timer.schedule(deadline: .now(), repeating: .milliseconds(20), leeway: .milliseconds(2))
 
         var mixBuf = [Int16](repeating: 0, count: OpusCodecEngine.frameSamples)
         timer.setEventHandler { [weak self] in

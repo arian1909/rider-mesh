@@ -53,13 +53,17 @@ data class MeshPacket(
         const val TYPE_MUSIC_SYNC_CTRL: Byte = 0x0A
         const val TYPE_GPX_CHUNK: Byte = 0x0B
         const val TYPE_RIDER_STATUS: Byte = 0x0C
+        const val TYPE_ROUTE_SYNC: Byte = 0x0D
+
+        const val ROUTE_ACTION_CLEAR: Int = 0
+        const val ROUTE_ACTION_SET: Int = 1
 
         const val NO_COORD_E7: Int = Int.MIN_VALUE
 
         fun priorityRank(type: Byte): Int = when (type) {
             TYPE_SOS_CRASH_ALERT -> 0
             TYPE_AUDIO_OPUS -> 1
-            TYPE_HAZARD_WAYPOINT, TYPE_QUICK_ALERT -> 2
+            TYPE_HAZARD_WAYPOINT, TYPE_QUICK_ALERT, TYPE_ROUTE_SYNC -> 2
             TYPE_RIDER_STATUS -> 3
             TYPE_MUSIC_SYNC_CTRL -> 4
             TYPE_GPS_TELEMETRY -> 5
@@ -356,7 +360,81 @@ data class MeshPacket(
                 ttlMinutes = ttl
             )
         }
+
+        fun encodeRouteSyncPayload(sync: DecodedRouteSync): ByteArray {
+            val safeName = sync.destName.replace("|", " ").trim().toByteArray(Charsets.UTF_8).let {
+                if (it.size > 64) it.copyOf(64) else it
+            }
+            val safeUrl = sync.sourceUrl.trim().toByteArray(Charsets.UTF_8).let {
+                if (it.size > 240) it.copyOf(240) else it
+            }
+            val wps = sync.waypoints.take(4)
+            val totalLen = 14 + safeName.size + 1 + (wps.size * 8) + 2 + safeUrl.size
+            val buf = ByteBuffer.allocate(totalLen).order(ByteOrder.BIG_ENDIAN)
+            buf.put(sync.action.coerceIn(0, 1).toByte())
+            buf.putInt((sync.routeRevision and 0xFFFFFFFFL).toInt())
+            val dLat = (sync.destLat * 1e7).roundToLong().coerceIn(Int.MIN_VALUE.toLong() + 1L, Int.MAX_VALUE.toLong()).toInt()
+            val dLon = (sync.destLon * 1e7).roundToLong().coerceIn(Int.MIN_VALUE.toLong() + 1L, Int.MAX_VALUE.toLong()).toInt()
+            buf.putInt(dLat)
+            buf.putInt(dLon)
+            buf.put(safeName.size.toByte())
+            buf.put(safeName)
+            buf.put(wps.size.toByte())
+            for ((wLat, wLon) in wps) {
+                buf.putInt((wLat * 1e7).roundToLong().coerceIn(Int.MIN_VALUE.toLong() + 1L, Int.MAX_VALUE.toLong()).toInt())
+                buf.putInt((wLon * 1e7).roundToLong().coerceIn(Int.MIN_VALUE.toLong() + 1L, Int.MAX_VALUE.toLong()).toInt())
+            }
+            buf.putShort(safeUrl.size.toShort())
+            buf.put(safeUrl)
+            return buf.array()
+        }
+
+        fun decodeRouteSyncPayload(bytes: ByteArray): DecodedRouteSync? {
+            if (bytes.size < 17) return null
+            val buf = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN)
+            val action = buf.get().toInt() and 0xFF
+            val rev = buf.int.toLong() and 0xFFFFFFFFL
+            val destLat = buf.int / 1e7
+            val destLon = buf.int / 1e7
+            val nameLen = buf.get().toInt() and 0xFF
+            if (buf.remaining() < nameLen + 1) return null
+            val nameBytes = ByteArray(nameLen)
+            buf.get(nameBytes)
+            val destName = String(nameBytes, Charsets.UTF_8).trim()
+            val wpCount = (buf.get().toInt() and 0xFF).coerceAtMost(8)
+            if (buf.remaining() < wpCount * 8 + 2) return null
+            val waypoints = ArrayList<Pair<Double, Double>>(wpCount)
+            repeat(wpCount) {
+                val wLat = buf.int / 1e7
+                val wLon = buf.int / 1e7
+                waypoints.add(wLat to wLon)
+            }
+            val urlLen = buf.short.toInt() and 0xFFFF
+            if (buf.remaining() < urlLen) return null
+            val urlBytes = ByteArray(urlLen)
+            buf.get(urlBytes)
+            val sourceUrl = String(urlBytes, Charsets.UTF_8).trim()
+            return DecodedRouteSync(
+                action = action,
+                routeRevision = rev,
+                destLat = destLat,
+                destLon = destLon,
+                destName = destName,
+                waypoints = waypoints,
+                sourceUrl = sourceUrl
+            )
+        }
     }
+
+    data class DecodedRouteSync(
+        val action: Int,
+        val routeRevision: Long,
+        val destLat: Double,
+        val destLon: Double,
+        val destName: String,
+        val waypoints: List<Pair<Double, Double>> = emptyList(),
+        val sourceUrl: String = ""
+    )
 
     data class DecodedRiderStatus(
         val status: RiderStatusType,

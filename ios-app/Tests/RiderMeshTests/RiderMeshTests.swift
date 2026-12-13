@@ -78,8 +78,14 @@ final class RiderMeshTests: XCTestCase {
     }
 
     func testAutoWindFilterAndPreRollDtx() {
-        let dsp = MotorcycleDspProcessor()
+        let rawDsp = MotorcycleDspProcessor()
         let silence = [Int16](repeating: 6, count: MotorcycleDspProcessor.frameSamples)
+        let rawOut = rawDsp.processCaptureFrame(silence)
+        XCTAssertTrue(rawOut.voiceActive)
+        XCTAssertEqual(rawOut.framesToTransmit.count, 1)
+
+        let dsp = MotorcycleDspProcessor()
+        dsp.noiseReductionEnabled = true
         for _ in 0..<5 {
             let res = dsp.processCaptureFrame(silence)
             XCTAssertFalse(res.voiceActive)
@@ -239,5 +245,19 @@ final class RiderMeshTests: XCTestCase {
         XCTAssertNotNil(parsedOsrm)
         XCTAssertEqual(parsedOsrm?.polyline.count, 2)
         XCTAssertTrue(parsedOsrm?.steps.first?.instructionId.contains("Belok kanan") == true)
+
+        // Verify Road Captain TYPE_ROUTE_SYNC binary parity & mesh propagation
+        let routeSync = MeshPacket.DecodedRouteSync(
+            action: MeshPacket.routeActionSet,
+            routeRevision: 1797032100,
+            destLat: -6.7024123,
+            destLon: 106.9942456,
+            destName: "Puncak Pass",
+            waypoints: [MeshPacket.RouteWaypointCoord(lat: -6.815, lon: 107.123)],
+            sourceUrl: "https://maps.app.goo.gl/test"
+        )
+        let routeSyncDecoded = MeshPacket.decodeRouteSyncPayload(MeshPacket.encodeRouteSyncPayload(routeSync))
+        XCTAssertEqual(routeSyncDecoded?.destName, "Puncak Pass")
+        XCTAssertEqual(routeSyncDecoded?.waypoints.count, 1)
     }
 }

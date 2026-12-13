@@ -23,6 +23,10 @@ struct MeshPacket: Equatable {
     static let typeMusicSyncCtrl: UInt8 = 0x0A
     static let typeGpxChunk: UInt8 = 0x0B
     static let typeRiderStatus: UInt8 = 0x0C
+    static let typeRouteSync: UInt8 = 0x0D
+
+    static let routeActionClear = 0
+    static let routeActionSet = 1
 
     static let noCoordE7: Int32 = Int32.min
 
@@ -30,7 +34,7 @@ struct MeshPacket: Equatable {
         switch type {
         case typeSosCrashAlert: return 0
         case typeAudioOpus: return 1
-        case typeHazardWaypoint, typeQuickAlert: return 2
+        case typeHazardWaypoint, typeQuickAlert, typeRouteSync: return 2
         case typeRiderStatus: return 3
         case typeMusicSyncCtrl: return 4
         case typeGpsTelemetry: return 5
@@ -54,6 +58,21 @@ struct MeshPacket: Equatable {
         let requiresPin: Bool
         let convoyName: String
         let riderName: String
+    }
+
+    struct RouteWaypointCoord: Equatable {
+        let lat: Double
+        let lon: Double
+    }
+
+    struct DecodedRouteSync: Equatable {
+        let action: Int
+        let routeRevision: UInt32
+        let destLat: Double
+        let destLon: Double
+        let destName: String
+        let waypoints: [RouteWaypointCoord]
+        let sourceUrl: String
     }
 
     struct DecodedRiderStatus: Equatable {
@@ -397,6 +416,67 @@ struct MeshPacket: Equatable {
             latitude: hasCoord ? Double(latE7) / 1e7 : nil,
             longitude: hasCoord ? Double(lonE7) / 1e7 : nil,
             ttlMinutes: ttl
+        )
+    }
+
+    static func encodeRouteSyncPayload(_ sync: DecodedRouteSync) -> Data {
+        let cleanedName = sync.destName.replacingOccurrences(of: "|", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        let nameData = Data(Data(cleanedName.utf8).prefix(64))
+        let urlData = Data(Data(sync.sourceUrl.trimmingCharacters(in: .whitespacesAndNewlines).utf8).prefix(240))
+        let wps = Array(sync.waypoints.prefix(4))
+
+        var out = Data(capacity: 14 + nameData.count + 1 + wps.count * 8 + 2 + urlData.count)
+        out.append(UInt8(min(1, max(0, sync.action))))
+        appendBigEndian(sync.routeRevision, to: &out)
+        appendBigEndian(Int32(clamping: Int64((sync.destLat * 1e7).rounded())), to: &out)
+        appendBigEndian(Int32(clamping: Int64((sync.destLon * 1e7).rounded())), to: &out)
+        out.append(UInt8(nameData.count))
+        out.append(nameData)
+        out.append(UInt8(wps.count))
+        for wp in wps {
+            appendBigEndian(Int32(clamping: Int64((wp.lat * 1e7).rounded())), to: &out)
+            appendBigEndian(Int32(clamping: Int64((wp.lon * 1e7).rounded())), to: &out)
+        }
+        appendBigEndian(UInt16(urlData.count), to: &out)
+        out.append(urlData)
+        return out
+    }
+
+    static func decodeRouteSyncPayload(_ data: Data) -> DecodedRouteSync? {
+        guard data.count >= 17 else { return nil }
+        let b = [UInt8](data)
+        let action = Int(b[0])
+        let rev = UInt32(bitPattern: readInt32BE(b, offset: 1))
+        let destLat = Double(readInt32BE(b, offset: 5)) / 1e7
+        let destLon = Double(readInt32BE(b, offset: 9)) / 1e7
+        let nameLen = Int(b[13])
+        var idx = 14
+        guard b.count >= idx + nameLen + 1 else { return nil }
+        let destName = (String(bytes: b[idx..<(idx + nameLen)], encoding: .utf8) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        idx += nameLen
+        let wpCount = min(8, Int(b[idx]))
+        idx += 1
+        guard b.count >= idx + wpCount * 8 + 2 else { return nil }
+        var wps: [RouteWaypointCoord] = []
+        wps.reserveCapacity(wpCount)
+        for _ in 0..<wpCount {
+            let wLat = Double(readInt32BE(b, offset: idx)) / 1e7
+            let wLon = Double(readInt32BE(b, offset: idx + 4)) / 1e7
+            wps.append(RouteWaypointCoord(lat: wLat, lon: wLon))
+            idx += 8
+        }
+        let urlLen = Int(readUInt16BE(b, offset: idx))
+        idx += 2
+        guard b.count >= idx + urlLen else { return nil }
+        let sourceUrl = (String(bytes: b[idx..<(idx + urlLen)], encoding: .utf8) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return DecodedRouteSync(
+            action: action,
+            routeRevision: rev,
+            destLat: destLat,
+            destLon: destLon,
+            destName: destName,
+            waypoints: wps,
+            sourceUrl: sourceUrl
         )
     }
 

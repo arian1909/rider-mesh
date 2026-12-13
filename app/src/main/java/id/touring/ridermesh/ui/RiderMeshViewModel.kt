@@ -714,6 +714,11 @@ class RiderMeshViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun loadNavigationFromMapsLink(rawInput: String) {
+        val convoy = sessionState.value.activeConvoy
+        if (convoy != null && !convoy.isCreator) {
+            MeshIntercomService.notifyCaptainOnlyRouteError(_language.value)
+            return
+        }
         MeshIntercomService.setNavigationFromMapsLink(rawInput, _language.value)
     }
 

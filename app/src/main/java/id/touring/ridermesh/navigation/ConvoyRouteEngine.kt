@@ -445,6 +445,7 @@ class ConvoyRouteEngine {
     private val announcedNearStepIdx = mutableSetOf<Int>()
     private var announcedArrival = false
     private var lastRerouteRequestMs = 0L
+    private var triedRoadUpgradeAfterFix = false
 
     fun currentRoute(): ActiveNavRouteState? = activeRoute
 
@@ -454,6 +455,107 @@ class ConvoyRouteEngine {
         announcedNearStepIdx.clear()
         announcedArrival = false
         lastRerouteRequestMs = 0L
+        triedRoadUpgradeAfterFix = false
+    }
+
+    suspend fun buildRouteFromDestination(
+        destLat: Double,
+        destLon: Double,
+        destName: String,
+        waypoints: List<NavGeoPoint>,
+        sourceUrl: String,
+        originLat: Double?,
+        originLon: Double?,
+        language: AppLanguage
+    ): ActiveNavRouteState = withContext(Dispatchers.IO) {
+        val destination = NavGeoPoint(destLat, destLon)
+        val finalName = destName.trim().ifBlank {
+            String.format("%.4f, %.4f", destLat, destLon)
+        }
+        buildRouteInternal(
+            destination = destination,
+            finalName = finalName,
+            waypoints = waypoints,
+            sourceUrl = sourceUrl,
+            originLat = originLat,
+            originLon = originLon,
+            language = language
+        )
+    }
+
+    private fun buildRouteInternal(
+        destination: NavGeoPoint,
+        finalName: String,
+        waypoints: List<NavGeoPoint>,
+        sourceUrl: String,
+        originLat: Double?,
+        originLon: Double?,
+        language: AppLanguage
+    ): ActiveNavRouteState {
+        val startLat = originLat ?: destination.latitude
+        val startLon = originLon ?: destination.longitude
+        val hasValidOrigin = originLat != null && originLon != null &&
+            ConvoyRouteParser.isValidCoord(originLat, originLon)
+
+        if (hasValidOrigin) {
+            val osrmRoute = fetchOsrmRoute(
+                origin = NavGeoPoint(startLat, startLon),
+                waypoints = waypoints,
+                destination = destination,
+                destName = finalName,
+                sourceUrl = sourceUrl,
+                language = language
+            )
+            if (osrmRoute != null) {
+                activeRoute = osrmRoute
+                announcedFarStepIdx.clear()
+                announcedNearStepIdx.clear()
+                announcedArrival = false
+                triedRoadUpgradeAfterFix = true
+                return osrmRoute
+            }
+        }
+
+        val fallbackPoints = buildList {
+            if (hasValidOrigin) add(NavGeoPoint(startLat, startLon))
+            addAll(waypoints)
+            add(destination)
+        }.ifEmpty { listOf(destination) }
+
+        val directDist = if (hasValidOrigin) {
+            ConvoyRouteParser.haversineMeters(startLat, startLon, destination.latitude, destination.longitude)
+        } else {
+            0.0
+        }
+        val instr = if (language == AppLanguage.INDONESIAN) {
+            "Menuju $finalName"
+        } else {
+            "Head toward $finalName"
+        }
+
+        val fallback = ActiveNavRouteState(
+            destinationName = finalName,
+            destination = destination,
+            waypoints = waypoints,
+            polyline = fallbackPoints,
+            steps = emptyList(),
+            currentStepIndex = 0,
+            nextInstruction = instr,
+            nextManeuverType = "straight",
+            nextManeuverModifier = null,
+            distanceToNextTurnMeters = directDist,
+            remainingDistanceMeters = directDist,
+            remainingDurationSeconds = if (directDist > 0) directDist / 13.5 else 0.0,
+            isOfflineFallback = true,
+            arrived = false,
+            sourceUrl = sourceUrl
+        )
+        activeRoute = fallback
+        announcedFarStepIdx.clear()
+        announcedNearStepIdx.clear()
+        announcedArrival = false
+        triedRoadUpgradeAfterFix = hasValidOrigin
+        return fallback
     }
 
     suspend fun resolveAndBuildRoute(
@@ -497,72 +599,16 @@ class ConvoyRouteEngine {
 
         val finalName = destLabel?.takeIf { it.isNotBlank() }
             ?: String.format("%.4f, %.4f", destination.latitude, destination.longitude)
-        val waypoints = parsed.intermediateWaypoints
-
-        val startLat = originLat ?: destination.latitude
-        val startLon = originLon ?: destination.longitude
-        val hasValidOrigin = originLat != null && originLon != null &&
-            ConvoyRouteParser.isValidCoord(originLat, originLon)
-
-        // 4. Query free public OSRM turn-by-turn driving route if we have origin GPS
-        if (hasValidOrigin) {
-            val osrmRoute = fetchOsrmRoute(
-                origin = NavGeoPoint(startLat, startLon),
-                waypoints = waypoints,
-                destination = destination,
-                destName = finalName,
-                sourceUrl = resolvedUrl,
-                language = language
-            )
-            if (osrmRoute != null) {
-                activeRoute = osrmRoute
-                announcedFarStepIdx.clear()
-                announcedNearStepIdx.clear()
-                announcedArrival = false
-                return@withContext Result.success(osrmRoute)
-            }
-        }
-
-        // 5. Offline tactical fallback polyline (still navigates heading & distance when in blankspot)
-        val fallbackPoints = buildList {
-            if (hasValidOrigin) add(NavGeoPoint(startLat, startLon))
-            addAll(waypoints)
-            add(destination)
-        }.ifEmpty { listOf(destination) }
-
-        val directDist = if (hasValidOrigin) {
-            ConvoyRouteParser.haversineMeters(startLat, startLon, destination.latitude, destination.longitude)
-        } else {
-            0.0
-        }
-        val instr = if (language == AppLanguage.INDONESIAN) {
-            "Arah langsung ke $finalName (Mode Offline)"
-        } else {
-            "Direct bearing to $finalName (Offline Mode)"
-        }
-
-        val fallback = ActiveNavRouteState(
-            destinationName = finalName,
+        val built = buildRouteInternal(
             destination = destination,
-            waypoints = waypoints,
-            polyline = fallbackPoints,
-            steps = emptyList(),
-            currentStepIndex = 0,
-            nextInstruction = instr,
-            nextManeuverType = "straight",
-            nextManeuverModifier = null,
-            distanceToNextTurnMeters = directDist,
-            remainingDistanceMeters = directDist,
-            remainingDurationSeconds = if (directDist > 0) directDist / 13.5 else 0.0,
-            isOfflineFallback = true,
-            arrived = false,
-            sourceUrl = resolvedUrl
+            finalName = finalName,
+            waypoints = parsed.intermediateWaypoints,
+            sourceUrl = resolvedUrl,
+            originLat = originLat,
+            originLon = originLon,
+            language = language
         )
-        activeRoute = fallback
-        announcedFarStepIdx.clear()
-        announcedNearStepIdx.clear()
-        announcedArrival = false
-        Result.success(fallback)
+        Result.success(built)
     }
 
     fun evaluateProgress(fix: LocalGpsFix, language: AppLanguage): NavProgressUpdate? {
@@ -597,13 +643,17 @@ class ConvoyRouteEngine {
 
         if (current.steps.isEmpty()) {
             val estSpeedMps = max(8.0, fix.speedKmh / 3.6)
+            val shouldFetchRoad = !triedRoadUpgradeAfterFix
+            if (shouldFetchRoad) {
+                triedRoadUpgradeAfterFix = true
+            }
             val updated = current.copy(
                 distanceToNextTurnMeters = distToDest,
                 remainingDistanceMeters = distToDest,
                 remainingDurationSeconds = distToDest / estSpeedMps
             )
             activeRoute = updated
-            return NavProgressUpdate(routeState = updated)
+            return NavProgressUpdate(routeState = updated, needsReroute = shouldFetchRoad)
         }
 
         var stepIdx = current.currentStepIndex.coerceIn(0, current.steps.lastIndex)

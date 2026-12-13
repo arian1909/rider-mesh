@@ -245,20 +245,22 @@ struct ConvoyRadarMapView: View {
                             .overlay(RoundedCornerShapeButton(color: fitAllMode ? palette.liveTactical : palette.cardBorder))
                     }
 
-                    Button {
-                        routeInputDraft = viewModel.activeNavRoute?.sourceUrl ?? ""
-                        showRouteSheet = true
-                    } label: {
-                        let routeActive = viewModel.activeNavRoute != nil
-                        Text(s.routeBtn)
-                            .font(.caption2.bold())
-                            .foregroundColor(routeActive ? palette.liveTactical : palette.textPrimary)
-                            .lineLimit(1)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 9)
-                            .background(routeActive ? palette.liveTactical.opacity(0.20) : palette.silverSoftBg)
-                            .cornerRadius(11)
-                            .overlay(RoundedRectangle(cornerRadius: 11).stroke(routeActive ? palette.liveTactical : palette.cardBorder, lineWidth: 1))
+                    if isSelfCaptain {
+                        Button {
+                            routeInputDraft = viewModel.activeNavRoute?.sourceUrl ?? ""
+                            showRouteSheet = true
+                        } label: {
+                            let routeActive = viewModel.activeNavRoute != nil
+                            Text(s.routeBtn)
+                                .font(.caption2.bold())
+                                .foregroundColor(routeActive ? palette.liveTactical : palette.textPrimary)
+                                .lineLimit(1)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 9)
+                                .background(routeActive ? palette.liveTactical.opacity(0.20) : palette.silverSoftBg)
+                                .cornerRadius(11)
+                                .overlay(RoundedRectangle(cornerRadius: 11).stroke(routeActive ? palette.liveTactical : palette.cardBorder, lineWidth: 1))
+                        }
                     }
 
                     Button {
@@ -400,6 +402,11 @@ struct ConvoyRadarMapView: View {
                 .background(palette.liveTactical.opacity(0.16))
                 .cornerRadius(9)
             VStack(alignment: .leading, spacing: 2) {
+                if !isSelfCaptain {
+                    Text(s.routeByCaptainBadge)
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundColor(palette.amberTactical)
+                }
                 Text(nav.arrived ? s.routeArrivedText : "\(turnDistStr) • \(nav.nextInstruction)")
                     .font(.caption.bold())
                     .foregroundColor(palette.textPrimary)
@@ -410,15 +417,17 @@ struct ConvoyRadarMapView: View {
                     .lineLimit(1)
             }
             Spacer()
-            Button { viewModel.clearNavigationRoute() } label: {
-                Text("×")
-                    .font(.subheadline.bold())
-                    .foregroundColor(palette.textSecondary)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4)
-                    .background(palette.bgCanvas)
-                    .cornerRadius(8)
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.cardBorder, lineWidth: 1))
+            if isSelfCaptain {
+                Button { viewModel.clearNavigationRoute() } label: {
+                    Text("×")
+                        .font(.subheadline.bold())
+                        .foregroundColor(palette.textSecondary)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(palette.bgCanvas)
+                        .cornerRadius(8)
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.cardBorder, lineWidth: 1))
+                }
             }
         }
         .padding(.horizontal, 12)

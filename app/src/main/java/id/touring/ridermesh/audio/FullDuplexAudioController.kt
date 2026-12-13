@@ -38,6 +38,7 @@ import java.nio.ByteOrder
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.Executors
 import kotlin.coroutines.resume
 import kotlin.math.PI
 import kotlin.math.sin
@@ -52,8 +53,14 @@ class FullDuplexAudioController(
 ) {
     val deviceRouter = AudioDeviceRouter(context)
     val dspProcessor = MotorcycleDspProcessor()
-    val opusEngine = OpusCodecEngine()
+    val opusEngine = OpusCodecEngine(minStartBufferFrames = 2)
 
+    private val txVoiceExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "konvox-voice-tx").apply {
+            isDaemon = true
+            priority = Thread.MAX_PRIORITY
+        }
+    }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var captureJob: Job? = null
     private var playoutJob: Job? = null
@@ -212,7 +219,7 @@ class FullDuplexAudioController(
                 MotorcycleDspProcessor.SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT
-            ).coerceAtLeast(MotorcycleDspProcessor.FRAME_SAMPLES * 4)
+            ).coerceAtLeast(MotorcycleDspProcessor.FRAME_SAMPLES * 2 * 6)
 
             val record = try {
                 AudioRecord(
@@ -252,7 +259,9 @@ class FullDuplexAudioController(
                         for (frame in result.framesToTransmit) {
                             val seq = (outgoingSeq++) and 0xFFFF
                             val opusBytes = opusEngine.encodeFrame(frame)
-                            onEncodedVoiceFrame(seq, opusBytes)
+                            txVoiceExecutor.execute {
+                                onEncodedVoiceFrame(seq, opusBytes)
+                            }
                         }
                     } else {
                         delay(5)
@@ -276,7 +285,7 @@ class FullDuplexAudioController(
                 OpusCodecEngine.SAMPLE_RATE,
                 AudioFormat.CHANNEL_OUT_MONO,
                 AudioFormat.ENCODING_PCM_16BIT
-            ).coerceAtLeast(OpusCodecEngine.FRAME_SAMPLES * 4)
+            ).coerceAtLeast(OpusCodecEngine.FRAME_SAMPLES * 2 * 6)
 
             val track = try {
                 AudioTrack.Builder()
@@ -294,7 +303,6 @@ class FullDuplexAudioController(
                             .build()
                     )
                     .setBufferSizeInBytes(minOutBuf)
-                    .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
                     .build()
             } catch (_: Exception) {
                 return@launch
@@ -560,12 +568,6 @@ class FullDuplexAudioController(
             if (AcousticEchoCanceler.isAvailable()) {
                 aec = AcousticEchoCanceler.create(sessionId)?.apply { enabled = true }
             }
-            if (NoiseSuppressor.isAvailable()) {
-                ns = NoiseSuppressor.create(sessionId)?.apply { enabled = true }
-            }
-            if (AutomaticGainControl.isAvailable()) {
-                agc = AutomaticGainControl.create(sessionId)?.apply { enabled = true }
-            }
         } catch (_: Exception) {
         }
     }
@@ -590,6 +592,7 @@ class FullDuplexAudioController(
             tts?.shutdown()
         } catch (_: Exception) {
         }
+        txVoiceExecutor.shutdownNow()
         scope.cancel()
     }
 }

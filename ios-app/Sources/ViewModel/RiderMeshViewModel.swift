@@ -76,6 +76,9 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
     private var crashMonitor: CrashDetectionMonitor!
     private let tileCache = MapTileCacheManager()
     private let routeEngine = ConvoyRouteEngine()
+    private var captainRouteRevCounter: UInt32 = 0
+    private var activeCaptainRouteSync: MeshPacket.DecodedRouteSync? = nil
+    private var lastAppliedCaptainRouteKey: String = ""
 
     private var webAuthSession: ASWebAuthenticationSession?
     private var pendingPkceVerifier: String?
@@ -268,6 +271,60 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
                     self.appendEventLog("[STATUS] \(banner.senderName) \(spoken)")
                 }
                 self.audioController.announceRiderCue(s.ttsStatusUpdate(banner.senderName, spoken), risingTone: true)
+            },
+            onRouteSyncReceived: { [weak self] originNodeId, senderName, sync in
+                guard let self else { return }
+                if self.activeConvoy?.isCreator == true { return }
+                let syncKey = "\(originNodeId):\(sync.routeRevision):\(sync.action)"
+                if syncKey == self.lastAppliedCaptainRouteKey { return }
+                self.lastAppliedCaptainRouteKey = syncKey
+                let s = self.strings
+                let captainLabel = senderName.trimmingCharacters(in: .whitespaces).isEmpty ? s.roadCaptainBadge : senderName
+
+                if sync.action == MeshPacket.routeActionClear {
+                    self.routeEngine.clearRoute()
+                    let cue = s.ttsCaptainRouteCleared(captainLabel)
+                    DispatchQueue.main.async {
+                        self.activeNavRoute = nil
+                        self.isResolvingNavRoute = false
+                        self.navRouteError = nil
+                        self.appendEventLog("[NAV] \(cue)")
+                    }
+                    self.audioController.announceRiderCue(cue, risingTone = false)
+                } else {
+                    DispatchQueue.main.async {
+                        self.isResolvingNavRoute = true
+                        self.navRouteError = nil
+                    }
+                    let origin = self.localGpsFix
+                    let wps = sync.waypoints.map { NavGeoPoint(latitude: $0.lat, longitude: $0.lon) }
+                    self.routeEngine.buildRouteFromDestination(
+                        destLat: sync.destLat,
+                        destLon: sync.destLon,
+                        destName: sync.destName,
+                        waypoints: wps,
+                        sourceUrl: sync.sourceUrl,
+                        originLat: origin?.latitude,
+                        originLon: origin?.longitude,
+                        language: self.language
+                    ) { [weak self] built in
+                        guard let self else { return }
+                        let cue = s.ttsCaptainRouteSet(captainLabel, built.destinationName)
+                        DispatchQueue.main.async {
+                            self.activeNavRoute = built
+                            self.isResolvingNavRoute = false
+                            self.navRouteError = nil
+                            self.appendEventLog("[NAV] \(cue)")
+                            self.showActionNotice(ActionNoticeBanner(
+                                id: OpusCodecEngine.currentTimeMs(),
+                                title: "\(s.routeByCaptainBadge): \(built.destinationName)",
+                                iconKind: .tacticalMap,
+                                tone: .live
+                            ))
+                        }
+                        self.audioController.announceRiderCue(cue, risingTone = true)
+                    }
+                }
             }
         )
 
@@ -288,11 +345,20 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
                         self.audioController.announceRiderCue(cue, risingTone: true)
                     }
                     if navUpdate.needsReroute {
-                        let rerouteTarget = navUpdate.route.sourceUrl.isEmpty
-                            ? "\(navUpdate.route.destination.latitude),\(navUpdate.route.destination.longitude)"
-                            : navUpdate.route.sourceUrl
-                        DispatchQueue.main.async {
-                            self.loadNavigationFromMapsLink(rerouteTarget)
+                        let dest = navUpdate.route.destination
+                        self.routeEngine.buildRouteFromDestination(
+                            destLat: dest.latitude,
+                            destLon: dest.longitude,
+                            destName: navUpdate.route.destinationName,
+                            waypoints: navUpdate.route.waypoints,
+                            sourceUrl: navUpdate.route.sourceUrl,
+                            originLat: fix.latitude,
+                            originLon: fix.longitude,
+                            language: self.language
+                        ) { [weak self] refreshed in
+                            DispatchQueue.main.async {
+                                self?.activeNavRoute = refreshed
+                            }
                         }
                     }
                 }
@@ -341,6 +407,7 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
             onPeerConnected: { [weak self] epId, nodeId, name in
                 self?.meshRouter.onDirectEndpointConnected(endpointId: epId, peerNodeIdRaw: nodeId, initialDisplayName: name)
                 self?.sendImmediateHeartbeat()
+                self?.broadcastCaptainRouteIfNeeded()
                 if let fix = self?.localGpsFix { self?.meshRouter.originateGpsFix(fix) }
             },
             onPeerDisconnected: { [weak self] epId in
@@ -356,6 +423,7 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
             onPeerConnected: { [weak self] epId, nodeId, name in
                 self?.meshRouter.onDirectEndpointConnected(endpointId: epId, peerNodeIdRaw: nodeId, initialDisplayName: name)
                 self?.sendImmediateHeartbeat()
+                self?.broadcastCaptainRouteIfNeeded()
                 if let fix = self?.localGpsFix { self?.meshRouter.originateGpsFix(fix) }
             },
             onPeerDisconnected: { [weak self] epId in
@@ -375,6 +443,7 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
                 self?.isRelayConnected = connected
                 if connected {
                     self?.sendImmediateHeartbeat()
+                    self?.broadcastCaptainRouteIfNeeded()
                     if let fix = self?.localGpsFix {
                         self?.meshRouter.originateGpsFix(fix)
                     }
@@ -792,6 +861,13 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
 
         meshRouter.clearAll()
         hazardEngine.clear()
+        lastAppliedCaptainRouteKey = ""
+        if !config.isCreator {
+            routeEngine.clearRoute()
+            activeCaptainRouteSync = null
+            activeNavRoute = nil
+        }
+        navRouteError = nil
         isMicMuted = false
         audioController.setMicMuted(false)
         audioController.startFullDuplexSession()
@@ -809,6 +885,9 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
         latestStatusBanner = nil
         recentEvents = ["[LIVE] KONVOX '\(config.convoyName)'"]
 
+        if config.isCreator {
+            broadcastCaptainRouteIfNeeded()
+        }
         UIDevice.current.isBatteryMonitoringEnabled = true
         startSweepTimer()
     }
@@ -986,6 +1065,10 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
     func dismissStatusBanner() { latestStatusBanner = nil }
 
     func loadNavigationFromMapsLink(_ rawInput: String) {
+        if let convoy = activeConvoy, !convoy.isCreator {
+            navRouteError = strings.routeCaptainOnlyHint
+            return
+        }
         let trimmed = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         isResolvingNavRoute = true
@@ -1003,8 +1086,20 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
                 self.isResolvingNavRoute = false
                 switch result {
                 case .success(let route):
+                    let rev = max(UInt32(Date().timeIntervalSince1970), self.captainRouteRevCounter &+ 1)
+                    self.captainRouteRevCounter = rev
+                    self.activeCaptainRouteSync = MeshPacket.DecodedRouteSync(
+                        action: MeshPacket.routeActionSet,
+                        routeRevision: rev,
+                        destLat: route.destination.latitude,
+                        destLon: route.destination.longitude,
+                        destName: route.destinationName,
+                        waypoints: route.waypoints.map { MeshPacket.RouteWaypointCoord(lat: $0.latitude, lon: $0.longitude) },
+                        sourceUrl: route.sourceUrl
+                    )
                     self.activeNavRoute = route
                     self.navRouteError = nil
+                    self.broadcastCaptainRouteIfNeeded()
                     self.appendEventLog("[NAV] Route -> \(route.destinationName)")
                 case .failure:
                     self.navRouteError = self.strings.routeParseError
@@ -1014,10 +1109,32 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
     }
 
     func clearNavigationRoute() {
+        if let convoy = activeConvoy, !convoy.isCreator { return }
         routeEngine.clearRoute()
+        let rev = max(UInt32(Date().timeIntervalSince1970), captainRouteRevCounter &+ 1)
+        captainRouteRevCounter = rev
+        if activeConvoy?.isCreator == true {
+            activeCaptainRouteSync = MeshPacket.DecodedRouteSync(
+                action: MeshPacket.routeActionClear,
+                routeRevision: rev,
+                destLat: 0,
+                destLon: 0,
+                destName: "",
+                waypoints: [],
+                sourceUrl: ""
+            )
+            broadcastCaptainRouteIfNeeded()
+        } else {
+            activeCaptainRouteSync = nil
+        }
         activeNavRoute = nil
         isResolvingNavRoute = false
         navRouteError = nil
+    }
+
+    private func broadcastCaptainRouteIfNeeded() {
+        guard activeConvoy?.isCreator == true, let sync = activeCaptainRouteSync else { return }
+        meshRouter.originateRouteSync(sync)
     }
 
     private func startSweepTimer() {
@@ -1037,6 +1154,9 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
             }
             if self.sweepTickCount % 8 == 0, let fix = self.localGpsFix {
                 self.meshRouter.originateGpsFix(fix)
+            }
+            if self.sweepTickCount % 12 == 0 {
+                self.broadcastCaptainRouteIfNeeded()
             }
         }
     }

@@ -16,24 +16,27 @@ import kotlin.math.tanh
  * - Uses Opus Packet Loss Concealment (PLC) on single missing sequence numbers.
  * - Mixes simultaneous riders talking/laughing together with soft-knee tanh limiting.
  */
-class OpusCodecEngine {
+class OpusCodecEngine(
+    private val minStartBufferFrames: Int = 1
+) {
     companion object {
         const val SAMPLE_RATE = 16000
         const val CHANNELS = 1
         const val FRAME_SAMPLES = 320 // 20 ms
-        private const val BITRATE_BPS = 28000
+        private const val BITRATE_BPS = 32000
         private const val MAX_ENCODED_BYTES = 256
-        private const val MAX_JITTER_FRAMES = 6 // 120 ms hard ceiling to prevent bufferbloat
+        private const val MAX_JITTER_FRAMES = 10 // 200 ms hard ceiling for bumpy RF rides
+        private const val MAX_PLC_FRAMES = 4 // 80 ms smooth concealment
     }
 
     private val encoderLock = Any()
     private val encoder = OpusEncoder(SAMPLE_RATE, CHANNELS, OpusApplication.OPUS_APPLICATION_VOIP).apply {
         bitrate = BITRATE_BPS
         signalType = OpusSignal.OPUS_SIGNAL_VOICE
-        complexity = 8
+        complexity = 6
         useVBR = true
         useInbandFEC = true
-        packetLossPercent = 12
+        packetLossPercent = 20
     }
     private val encodeScratch = ByteArray(MAX_ENCODED_BYTES)
 
@@ -49,6 +52,7 @@ class OpusCodecEngine {
         var lastPlayedSeq: Int = -1
         var consecutivePlcFrames: Int = 0
         var lastPacketReceivedMs: Long = 0L
+        var firstQueuedAtMs: Long = 0L
     }
 
     private val peerStreams = ConcurrentHashMap<String, PeerDecoderStream>()
@@ -65,7 +69,11 @@ class OpusCodecEngine {
         if (opusPayload.isEmpty()) return
         val stream = peerStreams.getOrPut(peerNodeId) { PeerDecoderStream() }
         synchronized(stream) {
-            stream.lastPacketReceivedMs = System.currentTimeMillis()
+            val now = System.currentTimeMillis()
+            if (stream.queue.isEmpty()) {
+                stream.firstQueuedAtMs = now
+            }
+            stream.lastPacketReceivedMs = now
             // Drop duplicate frames
             if (stream.queue.any { it.seqNum == seqNum }) return
 
@@ -106,7 +114,12 @@ class OpusCodecEngine {
                 }
 
                 val peekFrame = stream.queue.firstOrNull()
-                if (peekFrame != null) {
+                val bufferingWarmup = minStartBufferFrames > 1 &&
+                    stream.lastPlayedSeq == -1 &&
+                    stream.queue.size < minStartBufferFrames &&
+                    (now - stream.firstQueuedAtMs) < 42L
+
+                if (peekFrame != null && !bufferingWarmup) {
                     val expectedNext = if (stream.lastPlayedSeq >= 0) (stream.lastPlayedSeq + 1) and 0xFFFF else peekFrame.seqNum
                     val seqGap = if (stream.lastPlayedSeq >= 0) (((peekFrame.seqNum - expectedNext) shl 16) shr 16) else 0
                     if (seqGap == 1) {
@@ -148,10 +161,10 @@ class OpusCodecEngine {
                             }
                         }
                     }
-                } else if (stream.lastPlayedSeq >= 0 && stream.consecutivePlcFrames < 2 &&
-                    now - stream.lastPacketReceivedMs < 80L
+                } else if (!bufferingWarmup && stream.lastPlayedSeq >= 0 && stream.consecutivePlcFrames < MAX_PLC_FRAMES &&
+                    now - stream.lastPacketReceivedMs < 140L
                 ) {
-                    // Conceal a single 20-40ms jitter gap smoothly via Opus PLC
+                    // Conceal short 20-80ms Wi-Fi/BLE jitter gaps smoothly via Opus PLC
                     try {
                         stream.decoder.decode(
                             null,
@@ -167,14 +180,18 @@ class OpusCodecEngine {
                     } catch (_: Exception) {
                         contributed = false
                     }
-                } else {
+                } else if (!bufferingWarmup) {
                     stream.lastPlayedSeq = -1
                 }
 
                 if (contributed) {
-                    val plcScale = if (stream.consecutivePlcFrames > 0) {
-                        if (stream.consecutivePlcFrames == 1) 0.85f else 0.65f
-                    } else 1.0f
+                    val plcScale = when (stream.consecutivePlcFrames) {
+                        0 -> 1.0f
+                        1 -> 0.90f
+                        2 -> 0.78f
+                        3 -> 0.62f
+                        else -> 0.42f
+                    }
                     for (i in 0 until FRAME_SAMPLES) {
                         mixFloat[i] += (stream.decodeScratch[i] / 32768f) * plcScale
                     }

@@ -247,6 +247,10 @@ struct AppStrings {
     let routeOfflineFallbackTag: String
     let routeRemainingLabel: (String, String) -> String
     let routeArrivedText: String
+    let routeByCaptainBadge: String
+    let routeCaptainOnlyHint: String
+    let ttsCaptainRouteSet: (String, String) -> String
+    let ttsCaptainRouteCleared: (String) -> String
 
     static let indonesian = AppStrings(
         appTagline: "Interkom Touring Hybrid • Suara 100% Offline Mesh",
@@ -457,7 +461,11 @@ struct AppStrings {
         routeParseError: "Link/lokasi tidak terbaca. Pastikan berisi URL Google Maps atau koordinat valid.",
         routeOfflineFallbackTag: "GARIS OFFLINE",
         routeRemainingLabel: { dist, eta in "Sisa \(dist) • ETA \(eta)" },
-        routeArrivedText: "Tiba di tujuan!"
+        routeArrivedText: "Tiba di tujuan!",
+        routeByCaptainBadge: "Rute Road Captain",
+        routeCaptainOnlyHint: "Hanya Road Captain yang dapat mengatur rute rombongan",
+        ttsCaptainRouteSet: { captain, dest in "\(captain) menentukan rute konvoi menuju \(dest)" },
+        ttsCaptainRouteCleared: { captain in "\(captain) menghapus rute konvoi" }
     )
 
     static let english = AppStrings(
@@ -669,7 +677,11 @@ struct AppStrings {
         routeParseError: "Could not parse link/location. Paste a Google Maps URL or coordinates.",
         routeOfflineFallbackTag: "OFFLINE LINE",
         routeRemainingLabel: { dist, eta in "\(dist) left • ETA \(eta)" },
-        routeArrivedText: "Arrived at destination!"
+        routeArrivedText: "Arrived at destination!",
+        routeByCaptainBadge: "Road Captain Route",
+        routeCaptainOnlyHint: "Only the Road Captain can set the convoy route",
+        ttsCaptainRouteSet: { captain, dest in "\(captain) set the convoy route to \(dest)" },
+        ttsCaptainRouteCleared: { captain in "\(captain) cleared the convoy route" }
     )
 
     static func forLanguage(_ language: AppLanguage) -> AppStrings {

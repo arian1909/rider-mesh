@@ -52,6 +52,7 @@ import id.touring.ridermesh.navigation.ActiveNavRouteState
 import id.touring.ridermesh.navigation.ConvoyLocationEngine
 import id.touring.ridermesh.navigation.ConvoyRouteEngine
 import id.touring.ridermesh.navigation.GeoMath
+import id.touring.ridermesh.navigation.NavGeoPoint
 import id.touring.ridermesh.relay.EncryptedMqttRelayTransport
 import id.touring.ridermesh.safety.CrashCountdownUiState
 import id.touring.ridermesh.safety.CrashDetectionMonitor
@@ -130,9 +131,31 @@ class MeshIntercomService : Service() {
         private val routeEngine = ConvoyRouteEngine()
         private val navScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+        @Volatile
+        private var captainRouteRevCounter: Long = 0L
+
+        @Volatile
+        private var activeCaptainRouteSync: MeshPacket.DecodedRouteSync? = null
+
+        @Volatile
+        private var lastAppliedCaptainRouteKey: String = ""
+
         fun setNavigationFromMapsLink(rawInput: String, language: AppLanguage) {
             val trimmed = rawInput.trim()
             if (trimmed.isEmpty()) return
+            val convoy = _uiState.value.activeConvoy
+            if (convoy != null && !convoy.isCreator) {
+                val hint = StringsCatalog.forLanguage(language).routeCaptainOnlyHint
+                _uiState.update { it.copy(navRouteError = hint) }
+                instance?.showActionNotice(
+                    ActionNoticeBanner(
+                        title = hint,
+                        iconKind = KonvoxIconKind.TACTICAL_MAP,
+                        tone = NoticeTone.AMBER
+                    )
+                )
+                return
+            }
             _uiState.update { it.copy(isResolvingNavRoute = true, navRouteError = null) }
             navScope.launch {
                 val originFix = _uiState.value.localGpsFix
@@ -143,6 +166,18 @@ class MeshIntercomService : Service() {
                     language = language
                 )
                 result.onSuccess { route ->
+                    val nowRev = maxOf(System.currentTimeMillis() / 1000L, ++captainRouteRevCounter)
+                    captainRouteRevCounter = nowRev
+                    val sync = MeshPacket.DecodedRouteSync(
+                        action = MeshPacket.ROUTE_ACTION_SET,
+                        routeRevision = nowRev,
+                        destLat = route.destination.latitude,
+                        destLon = route.destination.longitude,
+                        destName = route.destinationName,
+                        waypoints = route.waypoints.map { it.latitude to it.longitude },
+                        sourceUrl = route.sourceUrl
+                    )
+                    activeCaptainRouteSync = sync
                     _uiState.update {
                         it.copy(
                             activeNavRoute = route,
@@ -150,6 +185,7 @@ class MeshIntercomService : Service() {
                             navRouteError = null
                         )
                     }
+                    instance?.broadcastCaptainRouteIfNeeded()
                     instance?.appendEventLog("[NAV] Route -> ${route.destinationName}")
                 }.onFailure {
                     _uiState.update {
@@ -163,7 +199,25 @@ class MeshIntercomService : Service() {
         }
 
         fun clearNavigationRoute() {
+            val convoy = _uiState.value.activeConvoy
+            if (convoy != null && !convoy.isCreator) return
             routeEngine.clearRoute()
+            val nowRev = maxOf(System.currentTimeMillis() / 1000L, ++captainRouteRevCounter)
+            captainRouteRevCounter = nowRev
+            if (convoy?.isCreator == true) {
+                activeCaptainRouteSync = MeshPacket.DecodedRouteSync(
+                    action = MeshPacket.ROUTE_ACTION_CLEAR,
+                    routeRevision = nowRev,
+                    destLat = 0.0,
+                    destLon = 0.0,
+                    destName = "",
+                    waypoints = emptyList(),
+                    sourceUrl = ""
+                )
+                instance?.broadcastCaptainRouteIfNeeded()
+            } else {
+                activeCaptainRouteSync = null
+            }
             _uiState.update {
                 it.copy(
                     activeNavRoute = null,
@@ -171,6 +225,18 @@ class MeshIntercomService : Service() {
                     navRouteError = null
                 )
             }
+        }
+
+        fun notifyCaptainOnlyRouteError(language: AppLanguage) {
+            val hint = StringsCatalog.forLanguage(language).routeCaptainOnlyHint
+            _uiState.update { it.copy(navRouteError = hint) }
+            instance?.showActionNotice(
+                ActionNoticeBanner(
+                    title = hint,
+                    iconKind = KonvoxIconKind.TACTICAL_MAP,
+                    tone = NoticeTone.AMBER
+                )
+            )
         }
 
         fun startRide(context: Context, config: ConvoyConfig) {
@@ -408,6 +474,61 @@ class MeshIntercomService : Service() {
                 val spoken = banner.status.spokenText(s)
                 appendEventLog("[STATUS] ${banner.senderName} $spoken")
                 audioController.announceRiderCue(s.ttsStatusUpdate(banner.senderName, spoken), risingTone = true)
+            },
+            onRouteSyncReceived = { originNodeId, senderName, sync ->
+                if (_uiState.value.activeConvoy?.isCreator == true) return@MeshRouter
+                val key = "$originNodeId:${sync.routeRevision}:${sync.action}"
+                if (key == lastAppliedCaptainRouteKey) return@MeshRouter
+                lastAppliedCaptainRouteKey = key
+                val s = currentStrings()
+                val captainLabel = senderName.ifBlank { s.roadCaptainBadge }
+
+                if (sync.action == MeshPacket.ROUTE_ACTION_CLEAR) {
+                    routeEngine.clearRoute()
+                    _uiState.update {
+                        it.copy(
+                            activeNavRoute = null,
+                            isResolvingNavRoute = false,
+                            navRouteError = null
+                        )
+                    }
+                    val cue = s.ttsCaptainRouteCleared(captainLabel)
+                    appendEventLog("[NAV] $cue")
+                    audioController.announceRiderCue(cue, risingTone = false)
+                } else {
+                    _uiState.update { it.copy(isResolvingNavRoute = true, navRouteError = null) }
+                    navScope.launch {
+                        val fix = _uiState.value.localGpsFix
+                        val built = routeEngine.buildRouteFromDestination(
+                            destLat = sync.destLat,
+                            destLon = sync.destLon,
+                            destName = sync.destName,
+                            waypoints = sync.waypoints.map { NavGeoPoint(it.first, it.second) },
+                            sourceUrl = sync.sourceUrl,
+                            originLat = fix?.latitude,
+                            originLon = fix?.longitude,
+                            language = prefs.language
+                        )
+                        _uiState.update {
+                            it.copy(
+                                activeNavRoute = built,
+                                isResolvingNavRoute = false,
+                                navRouteError = null
+                            )
+                        }
+                        val cue = s.ttsCaptainRouteSet(captainLabel, built.destinationName)
+                        appendEventLog("[NAV] $cue")
+                        showActionNotice(
+                            ActionNoticeBanner(
+                                title = "${s.routeByCaptainBadge}: ${built.destinationName}",
+                                iconKind = KonvoxIconKind.TACTICAL_MAP,
+                                tone = NoticeTone.LIVE
+                            )
+                        )
+                        vibrateNotice()
+                        audioController.announceRiderCue(cue, risingTone = true)
+                    }
+                }
             }
         )
 
@@ -428,10 +549,23 @@ class MeshIntercomService : Service() {
                     audioController.announceRiderCue(cue, risingTone = true)
                 }
                 if (navUpdate?.needsReroute == true) {
-                    val rerouteInput = navUpdate.routeState.sourceUrl.ifBlank {
-                        "${navUpdate.routeState.destination.latitude},${navUpdate.routeState.destination.longitude}"
+                    val dest = navUpdate.routeState.destination
+                    val wps = navUpdate.routeState.waypoints
+                    val destName = navUpdate.routeState.destinationName
+                    val srcUrl = navUpdate.routeState.sourceUrl
+                    navScope.launch {
+                        val refreshed = routeEngine.buildRouteFromDestination(
+                            destLat = dest.latitude,
+                            destLon = dest.longitude,
+                            destName = destName,
+                            waypoints = wps,
+                            sourceUrl = srcUrl,
+                            originLat = fix.latitude,
+                            originLon = fix.longitude,
+                            language = prefs.language
+                        )
+                        _uiState.update { it.copy(activeNavRoute = refreshed) }
                     }
-                    setNavigationFromMapsLink(rerouteInput, prefs.language)
                 }
                 hazardEngine.evaluateFix(fix) { wp, distMeters ->
                     vibrateNotice()
@@ -480,6 +614,7 @@ class MeshIntercomService : Service() {
             onPeerConnected = { epId, peerNodeId, peerName ->
                 meshRouter.onDirectEndpointConnected(epId, peerNodeId, peerName)
                 sendImmediateHeartbeat()
+                broadcastCaptainRouteIfNeeded()
                 _uiState.value.localGpsFix?.let { meshRouter.originateGpsFix(it) }
             },
             onPeerDisconnected = { epId ->
@@ -496,6 +631,7 @@ class MeshIntercomService : Service() {
             onBridgePeerConnected = { epId, peerNodeId, peerName ->
                 meshRouter.onDirectEndpointConnected(epId, peerNodeId, peerName)
                 sendImmediateHeartbeat()
+                broadcastCaptainRouteIfNeeded()
                 _uiState.value.localGpsFix?.let { meshRouter.originateGpsFix(it) }
             },
             onBridgePeerDisconnected = { epId ->
@@ -555,6 +691,11 @@ class MeshIntercomService : Service() {
 
         meshRouter.clearAll()
         hazardEngine.clear()
+        lastAppliedCaptainRouteKey = ""
+        if (!config.isCreator) {
+            routeEngine.clearRoute()
+            activeCaptainRouteSync = null
+        }
         audioController.isMicMuted = false
         audioController.startFullDuplexSession()
         meshTransport.startConvoyMesh(config, prefs.riderName)
@@ -578,10 +719,15 @@ class MeshIntercomService : Service() {
                 waypoints = emptyList(),
                 activeSosAlert = null,
                 latestStatusBanner = null,
+                activeNavRoute = if (config.isCreator) it.activeNavRoute else null,
+                navRouteError = null,
                 recentEvents = listOf(startMsg)
             )
         }
 
+        if (config.isCreator) {
+            broadcastCaptainRouteIfNeeded()
+        }
         startHeartbeatAndSweepLoop()
     }
 
@@ -608,8 +754,17 @@ class MeshIntercomService : Service() {
                 if (tick % 8 == 0) {
                     _uiState.value.localGpsFix?.let { meshRouter.originateGpsFix(it) }
                 }
+                if (tick % 12 == 0) {
+                    broadcastCaptainRouteIfNeeded()
+                }
             }
         }
+    }
+
+    private fun broadcastCaptainRouteIfNeeded() {
+        if (_uiState.value.activeConvoy?.isCreator != true) return
+        val sync = activeCaptainRouteSync ?: return
+        meshRouter.originateRouteSync(sync)
     }
 
     private fun sendImmediateHeartbeat() {
@@ -658,6 +813,7 @@ class MeshIntercomService : Service() {
                     _uiState.update { it.copy(isRelayConnected = connected) }
                     if (connected) {
                         sendImmediateHeartbeat()
+                        broadcastCaptainRouteIfNeeded()
                         _uiState.value.localGpsFix?.let { meshRouter.originateGpsFix(it) }
                     }
                 }

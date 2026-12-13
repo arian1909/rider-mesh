@@ -401,6 +401,7 @@ final class ConvoyRouteEngine {
     private var announcedNearSteps = Set<Int>()
     private var announcedArrival = false
     private var lastRerouteRequestMs: Int64 = 0
+    private var triedRoadUpgradeAfterFix = false
 
     func clearRoute() {
         activeRoute = nil
@@ -408,6 +409,100 @@ final class ConvoyRouteEngine {
         announcedNearSteps.removeAll()
         announcedArrival = false
         lastRerouteRequestMs = 0
+        triedRoadUpgradeAfterFix = false
+    }
+
+    func buildRouteFromDestination(
+        destLat: Double,
+        destLon: Double,
+        destName: String,
+        waypoints: [NavGeoPoint],
+        sourceUrl: String,
+        originLat: Double?,
+        originLon: Double?,
+        language: AppLanguage,
+        completion: @escaping (ActiveConvoyRoute) -> Void
+    ) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let finalDest = NavGeoPoint(latitude: destLat, longitude: destLon)
+            let cleaned = destName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let finalName = cleaned.isEmpty ? String(format: "%.4f, %.4f", destLat, destLon) : cleaned
+            let built = self.buildRouteInternalSync(
+                destination: finalDest,
+                finalName: finalName,
+                waypoints: waypoints,
+                sourceUrl: sourceUrl,
+                originLat: originLat,
+                originLon: originLon,
+                language: language
+            )
+            completion(built)
+        }
+    }
+
+    private func buildRouteInternalSync(
+        destination: NavGeoPoint,
+        finalName: String,
+        waypoints: [NavGeoPoint],
+        sourceUrl: String,
+        originLat: Double?,
+        originLon: Double?,
+        language: AppLanguage
+    ) -> ActiveConvoyRoute {
+        let hasOrigin = originLat != nil && originLon != nil &&
+            ConvoyRouteParser.isValidCoord(lat: originLat!, lon: originLon!)
+
+        if hasOrigin, let oLat = originLat, let oLon = originLon {
+            if let osrm = fetchOsrmSync(
+                origin: NavGeoPoint(latitude: oLat, longitude: oLon),
+                waypoints: waypoints,
+                destination: destination,
+                destName: finalName,
+                sourceUrl: sourceUrl,
+                language: language
+            ) {
+                activeRoute = osrm
+                announcedFarSteps.removeAll()
+                announcedNearSteps.removeAll()
+                announcedArrival = false
+                triedRoadUpgradeAfterFix = true
+                return osrm
+            }
+        }
+
+        var fallbackPoly: [NavGeoPoint] = []
+        if hasOrigin, let oLat = originLat, let oLon = originLon {
+            fallbackPoly.append(NavGeoPoint(latitude: oLat, longitude: oLon))
+        }
+        fallbackPoly.append(contentsOf: waypoints)
+        fallbackPoly.append(destination)
+        let directDist = (hasOrigin && originLat != nil && originLon != nil)
+            ? GeoMath.haversineMeters(lat1: originLat!, lon1: originLon!, lat2: destination.latitude, lon2: destination.longitude)
+            : 0
+        let instr = language == .indonesian ? "Menuju \(finalName)" : "Head toward \(finalName)"
+        let fallback = ActiveConvoyRoute(
+            destinationName: finalName,
+            destination: destination,
+            waypoints: waypoints,
+            polyline: fallbackPoly,
+            steps: [],
+            currentStepIndex: 0,
+            nextInstruction: instr,
+            nextManeuverType: "straight",
+            nextManeuverModifier: nil,
+            distanceToNextTurnMeters: directDist,
+            remainingDistanceMeters: directDist,
+            remainingDurationSeconds: directDist > 0 ? directDist / 13.5 : 0,
+            isOfflineFallback: true,
+            arrived: false,
+            sourceUrl: sourceUrl
+        )
+        activeRoute = fallback
+        announcedFarSteps.removeAll()
+        announcedNearSteps.removeAll()
+        announcedArrival = false
+        triedRoadUpgradeAfterFix = hasOrigin
+        return fallback
     }
 
     func resolveAndBuildRoute(
@@ -449,61 +544,16 @@ final class ConvoyRouteEngine {
             }
 
             let finalName = (destLabel?.isEmpty == false ? destLabel! : String(format: "%.4f, %.4f", finalDest.latitude, finalDest.longitude))
-            let hasOrigin = originLat != nil && originLon != nil &&
-                ConvoyRouteParser.isValidCoord(lat: originLat!, lon: originLon!)
-
-            if hasOrigin, let oLat = originLat, let oLon = originLon {
-                if let osrm = self.fetchOsrmSync(
-                    origin: NavGeoPoint(latitude: oLat, longitude: oLon),
-                    waypoints: parsed.intermediateWaypoints,
-                    destination: finalDest,
-                    destName: finalName,
-                    sourceUrl: resolvedUrl,
-                    language: language
-                ) {
-                    self.activeRoute = osrm
-                    self.announcedFarSteps.removeAll()
-                    self.announcedNearSteps.removeAll()
-                    self.announcedArrival = false
-                    completion(.success(osrm))
-                    return
-                }
-            }
-
-            var fallbackPoly: [NavGeoPoint] = []
-            if hasOrigin, let oLat = originLat, let oLon = originLon {
-                fallbackPoly.append(NavGeoPoint(latitude: oLat, longitude: oLon))
-            }
-            fallbackPoly.append(contentsOf: parsed.intermediateWaypoints)
-            fallbackPoly.append(finalDest)
-            let directDist = (hasOrigin && originLat != nil && originLon != nil)
-                ? GeoMath.haversineMeters(lat1: originLat!, lon1: originLon!, lat2: finalDest.latitude, lon2: finalDest.longitude)
-                : 0
-            let instr = language == .indonesian
-                ? "Arah langsung ke \(finalName) (Mode Offline)"
-                : "Direct bearing to \(finalName) (Offline Mode)"
-            let fallback = ActiveConvoyRoute(
-                destinationName: finalName,
+            let built = self.buildRouteInternalSync(
                 destination: finalDest,
+                finalName: finalName,
                 waypoints: parsed.intermediateWaypoints,
-                polyline: fallbackPoly,
-                steps: [],
-                currentStepIndex: 0,
-                nextInstruction: instr,
-                nextManeuverType: "straight",
-                nextManeuverModifier: nil,
-                distanceToNextTurnMeters: directDist,
-                remainingDistanceMeters: directDist,
-                remainingDurationSeconds: directDist > 0 ? directDist / 13.5 : 0,
-                isOfflineFallback: true,
-                arrived: false,
-                sourceUrl: resolvedUrl
+                sourceUrl: resolvedUrl,
+                originLat: originLat,
+                originLon: originLon,
+                language: language
             )
-            self.activeRoute = fallback
-            self.announcedFarSteps.removeAll()
-            self.announcedNearSteps.removeAll()
-            self.announcedArrival = false
-            completion(.success(fallback))
+            completion(.success(built))
         }
     }
 
@@ -546,6 +596,10 @@ final class ConvoyRouteEngine {
 
         if current.steps.isEmpty {
             let spd = max(8.0, Double(fix.speedKmh) / 3.6)
+            let shouldFetchRoad = !triedRoadUpgradeAfterFix
+            if shouldFetchRoad {
+                triedRoadUpgradeAfterFix = true
+            }
             let updated = ActiveConvoyRoute(
                 destinationName: current.destinationName,
                 destination: current.destination,
@@ -564,7 +618,7 @@ final class ConvoyRouteEngine {
                 sourceUrl: current.sourceUrl
             )
             activeRoute = updated
-            return NavProgressUpdate(route: updated, voiceCueToSpeak: nil, needsReroute: false)
+            return NavProgressUpdate(route: updated, voiceCueToSpeak: nil, needsReroute: shouldFetchRoad)
         }
 
         var stepIdx = min(max(0, current.currentStepIndex), current.steps.count - 1)

@@ -27,7 +27,8 @@ class MeshRouter(
     private val sendToInternetRelay: (encodedBytes: ByteArray) -> Unit = {},
     private val onWaypointReceived: (ConvoyWaypoint) -> Unit = {},
     private val onSosAlertReceived: (SosAlertEvent) -> Unit = {},
-    private val onRiderStatusReceived: (RiderStatusBanner) -> Unit = {}
+    private val onRiderStatusReceived: (RiderStatusBanner) -> Unit = {},
+    private val onRouteSyncReceived: (originNodeId: String, senderName: String, routeSync: MeshPacket.DecodedRouteSync) -> Unit = { _, _, _ -> }
 ) {
     val localNodeId: String = MeshPacket.normalizeNodeId(rawLocalNodeId)
 
@@ -284,6 +285,26 @@ class MeshRouter(
     }
 
     @Synchronized
+    fun originateRouteSync(routeSync: MeshPacket.DecodedRouteSync) {
+        val seq = nextControlSeq()
+        val packet = MeshPacket(
+            type = MeshPacket.TYPE_ROUTE_SYNC,
+            originNodeId = localNodeId,
+            seqNum = seq,
+            hopCount = 1,
+            remainingTtl = MeshPacket.DEFAULT_MAX_TTL,
+            payload = MeshPacket.encodeRouteSyncPayload(routeSync)
+        )
+        markSeen(localNodeId, packet.type, packet.seqNum)
+        val encoded = packet.encode()
+        val targets = endpointToNodeId.keys.toSet()
+        if (targets.isNotEmpty()) {
+            sendToDirectEndpoints(targets, encoded)
+        }
+        sendToInternetRelay(encoded)
+    }
+
+    @Synchronized
     fun originateRiderStatus(
         status: id.touring.ridermesh.model.RiderStatusType,
         senderName: String,
@@ -469,6 +490,13 @@ class MeshRouter(
                     }
                 }
             }
+
+            MeshPacket.TYPE_ROUTE_SYNC -> {
+                val sync = MeshPacket.decodeRouteSyncPayload(packet.payload)
+                if (sync != null) {
+                    onRouteSyncReceived(packet.originNodeId, peer.displayName, sync)
+                }
+            }
         }
 
         // Bidirectional Relay & Local Mesh Flooding
@@ -596,7 +624,8 @@ class MeshRouter(
         MeshPacket.TYPE_GPS_TELEMETRY,
         MeshPacket.TYPE_HAZARD_WAYPOINT,
         MeshPacket.TYPE_SOS_CRASH_ALERT,
-        MeshPacket.TYPE_RIDER_STATUS -> true
+        MeshPacket.TYPE_RIDER_STATUS,
+        MeshPacket.TYPE_ROUTE_SYNC -> true
         else -> false
     }
 

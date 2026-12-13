@@ -15,17 +15,20 @@ import kotlin.math.tanh
  * - Continuous Wiener-style Soft Noise Expander attenuates background noise even between/during words.
  * - Noise-aware AGC + soft-knee limiter + 60 ms Pre-Roll + 300 ms Hangover prevent choppy tails or wind blasts.
  */
-class MotorcycleDspProcessor {
+class MotorcycleDspProcessor(
+    @Volatile var noiseReductionEnabled: Boolean = false
+) {
     companion object {
         const val SAMPLE_RATE = 16000
         const val FRAME_SAMPLES = 320 // 20 ms @ 16 kHz
         private const val AUTO_HIGH_PASS_HZ = 235f
         private const val PRESENCE_EQ_HZ = 1650f
         private const val AUTO_LOW_PASS_HZ = 5200f
-        private const val AUTO_VAD_RATIO = 2.35f
-        private const val AUTO_MIN_RMS_GATE = 0.011f
+        private const val AUTO_VAD_RATIO_ONSET = 1.65f
+        private const val AUTO_VAD_RATIO_HOLD = 1.30f
+        private const val AUTO_MIN_RMS_GATE = 0.0085f
         private const val PRE_ROLL_FRAMES = 3 // 60 ms pre-roll
-        private const val HANGOVER_FRAMES = 15 // 300 ms speech tail
+        private const val HANGOVER_FRAMES = 24 // 480 ms smooth speech tail
     }
 
     private val hpfStage1 = BiquadFilter.highPass(SAMPLE_RATE, AUTO_HIGH_PASS_HZ, 0.5412f)
@@ -79,6 +82,24 @@ class MotorcycleDspProcessor {
     fun processCaptureFrame(rawPcm320: ShortArray): ProcessedFrames {
         require(rawPcm320.size == FRAME_SAMPLES) { "Expected $FRAME_SAMPLES samples" }
 
+        if (!noiseReductionEnabled) {
+            var sumSq = 0f
+            for (i in 0 until FRAME_SAMPLES) {
+                val s = rawPcm320[i] / 32768f
+                sumSq += s * s
+            }
+            val rms = sqrt(sumSq / FRAME_SAMPLES)
+            val uiLevel = min(1f, rms * 5.0f)
+            lastNormalizedLevel = uiLevel
+            isVoiceDetected = true
+            wasTransmitting = true
+            return ProcessedFrames(
+                framesToTransmit = listOf(rawPcm320.copyOf()),
+                normalizedLevel = uiLevel,
+                voiceActive = true
+            )
+        }
+
         for (i in 0 until FRAME_SAMPLES) {
             workFloat[i] = rawPcm320[i] / 32768f
         }
@@ -104,21 +125,24 @@ class MotorcycleDspProcessor {
         val rms = sqrt(sumSq / FRAME_SAMPLES)
         val zcrRatio = zeroCrossings.toFloat() / FRAME_SAMPLES
 
-        val speechPlausibleZcr = zcrRatio in 0.014f..0.48f
-        val dynamicThreshold = max(AUTO_MIN_RMS_GATE, adaptiveNoiseFloor * AUTO_VAD_RATIO)
-        val rawTrigger = rms >= dynamicThreshold && speechPlausibleZcr && peak > AUTO_MIN_RMS_GATE * 1.55f
+        val speechPlausibleZcr = zcrRatio in 0.010f..0.52f
+        val isHolding = wasTransmitting || speechHangoverRemaining > 0
+        val activeRatio = if (isHolding) AUTO_VAD_RATIO_HOLD else AUTO_VAD_RATIO_ONSET
+        val minGate = if (isHolding) AUTO_MIN_RMS_GATE * 0.78f else AUTO_MIN_RMS_GATE
+        val dynamicThreshold = max(minGate, adaptiveNoiseFloor * activeRatio)
+        val rawTrigger = rms >= dynamicThreshold && speechPlausibleZcr && peak > minGate * 1.30f
 
         if (!rawTrigger && speechHangoverRemaining == 0) {
-            val alpha = if (rms < adaptiveNoiseFloor) 0.14f else 0.025f
-            adaptiveNoiseFloor = ((1f - alpha) * adaptiveNoiseFloor + alpha * rms).coerceIn(0.0025f, 0.065f)
+            val alpha = if (rms < adaptiveNoiseFloor) 0.14f else 0.020f
+            adaptiveNoiseFloor = ((1f - alpha) * adaptiveNoiseFloor + alpha * rms).coerceIn(0.0022f, 0.032f)
         }
 
         // Smooth Wiener-style noise attenuation: quiet gaps/hangover get attenuated smoothly, active voice opens fast
         val snr = rms / max(adaptiveNoiseFloor, 0.002f)
         val targetSuppression = if (rawTrigger) {
-            ((snr - 0.65f) / max(snr, 0.1f)).coerceIn(0.68f, 1.0f)
+            ((snr - 0.55f) / max(snr, 0.1f)).coerceIn(0.75f, 1.0f)
         } else {
-            ((snr - 1.15f) / max(snr, 0.1f)).coerceIn(0.20f, 0.82f)
+            ((snr - 1.05f) / max(snr, 0.1f)).coerceIn(0.30f, 0.85f)
         }
         val suppAlpha = if (targetSuppression > smoothedSuppressionGain) 0.45f else 0.22f
         smoothedSuppressionGain = (1f - suppAlpha) * smoothedSuppressionGain + suppAlpha * targetSuppression

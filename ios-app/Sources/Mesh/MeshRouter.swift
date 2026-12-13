@@ -25,6 +25,7 @@ final class MeshRouter {
     private let onWaypointReceived: (ConvoyWaypoint) -> Void
     private let onSosAlertReceived: (SosAlertEvent) -> Void
     private let onRiderStatusReceived: (RiderStatusBanner) -> Void
+    private let onRouteSyncReceived: (String, String, MeshPacket.DecodedRouteSync) -> Void
 
     private var endpointToNodeId: [String: String] = [:]
     private var nodeIdToEndpoint: [String: String] = [:]
@@ -93,7 +94,8 @@ final class MeshRouter {
         sendToInternetRelay: @escaping (Data) -> Void = { _ in },
         onWaypointReceived: @escaping (ConvoyWaypoint) -> Void = { _ in },
         onSosAlertReceived: @escaping (SosAlertEvent) -> Void = { _ in },
-        onRiderStatusReceived: @escaping (RiderStatusBanner) -> Void = { _ in }
+        onRiderStatusReceived: @escaping (RiderStatusBanner) -> Void = { _ in },
+        onRouteSyncReceived: @escaping (String, String, MeshPacket.DecodedRouteSync) -> Void = { _, _, _ in }
     ) {
         self.localNodeId = MeshPacket.normalizeNodeId(rawLocalNodeId)
         self.sendToDirectEndpoints = sendToDirectEndpoints
@@ -106,6 +108,7 @@ final class MeshRouter {
         self.onWaypointReceived = onWaypointReceived
         self.onSosAlertReceived = onSosAlertReceived
         self.onRiderStatusReceived = onRiderStatusReceived
+        self.onRouteSyncReceived = onRouteSyncReceived
     }
 
     func onDirectEndpointConnected(
@@ -268,6 +271,11 @@ final class MeshRouter {
         originateRelayablePacket(type: MeshPacket.typeRiderStatus, ttl: MeshPacket.defaultMaxTtl, payload: payload)
     }
 
+    func originateRouteSync(_ sync: MeshPacket.DecodedRouteSync) {
+        let payload = MeshPacket.encodeRouteSyncPayload(sync)
+        originateRelayablePacket(type: MeshPacket.typeRouteSync, ttl: MeshPacket.defaultMaxTtl, payload: payload)
+    }
+
     private func originateRelayablePacket(type: UInt8, ttl: Int, payload: Data) {
         lock.lock()
         let targets = Set(endpointToNodeId.keys)
@@ -352,6 +360,7 @@ final class MeshRouter {
         var waypointCallback: ConvoyWaypoint?
         var sosCallback: SosAlertEvent?
         var statusCallback: RiderStatusBanner?
+        var routeSyncCallback: (String, String, MeshPacket.DecodedRouteSync)?
         var pongTargetsAndData: (Set<String>, Data)?
 
         switch packet.type {
@@ -453,6 +462,11 @@ final class MeshRouter {
                 )
             }
 
+        case MeshPacket.typeRouteSync:
+            if let sync = MeshPacket.decodeRouteSyncPayload(packet.payload) {
+                routeSyncCallback = (packet.originNodeId, peer.displayName, sync)
+            }
+
         default:
             break
         }
@@ -478,6 +492,7 @@ final class MeshRouter {
         if let wp = waypointCallback { onWaypointReceived(wp) }
         if let sos = sosCallback { onSosAlertReceived(sos) }
         if let sb = statusCallback { onRiderStatusReceived(sb) }
+        if let (origin, name, sync) = routeSyncCallback { onRouteSyncReceived(origin, name, sync) }
         if let (targets, data) = pongTargetsAndData, !targets.isEmpty { sendToDirectEndpoints(targets, data) }
         if let (targets, data) = relayTargetsAndData { sendToDirectEndpoints(targets, data) }
         if let bridgeData = bridgeOutToInternet { sendToInternetRelay(bridgeData) }
@@ -545,7 +560,8 @@ final class MeshRouter {
              MeshPacket.typeGpsTelemetry,
              MeshPacket.typeHazardWaypoint,
              MeshPacket.typeSosCrashAlert,
-             MeshPacket.typeRiderStatus:
+             MeshPacket.typeRiderStatus,
+             MeshPacket.typeRouteSync:
             return true
         default:
             return false

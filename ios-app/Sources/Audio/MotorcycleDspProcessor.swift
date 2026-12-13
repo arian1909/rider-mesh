@@ -8,10 +8,13 @@ final class MotorcycleDspProcessor {
     private static let autoHighPassHz: Float = 235.0
     private static let presenceEqHz: Float = 1650.0
     private static let autoLowPassHz: Float = 5200.0
-    private static let autoVadRatio: Float = 2.35
-    private static let autoMinRmsGate: Float = 0.011
+    private static let autoVadRatioOnset: Float = 1.65
+    private static let autoVadRatioHold: Float = 1.30
+    private static let autoMinRmsGate: Float = 0.0085
     private static let preRollFrames = 3 // 60 ms pre-roll
-    private static let hangoverFrames = 15 // 300 ms tail
+    private static let hangoverFrames = 24 // 480 ms smooth speech tail
+
+    var noiseReductionEnabled: Bool = false
 
     struct ProcessedFrames {
         let framesToTransmit: [[Int16]]
@@ -57,6 +60,18 @@ final class MotorcycleDspProcessor {
         lock.lock()
         defer { lock.unlock() }
 
+        if !noiseReductionEnabled {
+            var sumSq: Float = 0
+            for i in 0..<Self.frameSamples {
+                let s = Float(rawPcm320[i]) / 32768.0
+                sumSq += s * s
+            }
+            let rms = sqrtf(sumSq / Float(Self.frameSamples))
+            let uiLevel = min(1.0, rms * 5.0)
+            wasTransmitting = true
+            return ProcessedFrames(framesToTransmit: [rawPcm320], normalizedLevel: uiLevel, voiceActive: true)
+        }
+
         for i in 0..<Self.frameSamples {
             workFloat[i] = Float(rawPcm320[i]) / 32768.0
         }
@@ -84,19 +99,22 @@ final class MotorcycleDspProcessor {
         let rms = sqrtf(sumSq / Float(Self.frameSamples))
         let zcrRatio = Float(zeroCrossings) / Float(Self.frameSamples)
 
-        let speechPlausibleZcr = zcrRatio >= 0.014 && zcrRatio <= 0.48
-        let dynamicThreshold = max(Self.autoMinRmsGate, adaptiveNoiseFloor * Self.autoVadRatio)
-        let rawTrigger = rms >= dynamicThreshold && speechPlausibleZcr && peak > Self.autoMinRmsGate * 1.55
+        let speechPlausibleZcr = zcrRatio >= 0.010 && zcrRatio <= 0.52
+        let isHolding = wasTransmitting || speechHangoverRemaining > 0
+        let activeRatio = isHolding ? Self.autoVadRatioHold : Self.autoVadRatioOnset
+        let minGate = isHolding ? Self.autoMinRmsGate * 0.78 : Self.autoMinRmsGate
+        let dynamicThreshold = max(minGate, adaptiveNoiseFloor * activeRatio)
+        let rawTrigger = rms >= dynamicThreshold && speechPlausibleZcr && peak > minGate * 1.30
 
         if !rawTrigger && speechHangoverRemaining == 0 {
-            let alpha: Float = rms < adaptiveNoiseFloor ? 0.14 : 0.025
-            adaptiveNoiseFloor = min(0.065, max(0.0025, (1.0 - alpha) * adaptiveNoiseFloor + alpha * rms))
+            let alpha: Float = rms < adaptiveNoiseFloor ? 0.14 : 0.020
+            adaptiveNoiseFloor = min(0.032, max(0.0022, (1.0 - alpha) * adaptiveNoiseFloor + alpha * rms))
         }
 
         let snr = rms / max(adaptiveNoiseFloor, 0.002)
         let targetSuppression: Float = rawTrigger
-            ? min(1.0, max(0.68, (snr - 0.65) / max(snr, 0.1)))
-            : min(0.82, max(0.20, (snr - 1.15) / max(snr, 0.1)))
+            ? min(1.0, max(0.75, (snr - 0.55) / max(snr, 0.1)))
+            : min(0.85, max(0.30, (snr - 1.05) / max(snr, 0.1)))
         let suppAlpha: Float = targetSuppression > smoothedSuppressionGain ? 0.45 : 0.22
         smoothedSuppressionGain = (1.0 - suppAlpha) * smoothedSuppressionGain + suppAlpha * targetSuppression
 

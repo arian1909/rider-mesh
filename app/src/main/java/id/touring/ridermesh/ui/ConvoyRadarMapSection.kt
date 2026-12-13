@@ -325,6 +325,14 @@ fun ConvoyRadarMapSection(
                                 )
                             }
                             Column(modifier = Modifier.weight(1f)) {
+                                if (!isRoadCaptain) {
+                                    Text(
+                                        text = strings.routeByCaptainBadge,
+                                        color = p.amberTactical,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                                 Text(
                                     text = if (activeNavRoute.arrived) strings.routeArrivedText else "$nextTurnDist • ${activeNavRoute.nextInstruction}",
                                     color = p.textPrimary,
@@ -349,21 +357,23 @@ fun ConvoyRadarMapSection(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Surface(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { onClearNavigationRoute() },
-                                color = p.bgCanvas,
-                                border = BorderStroke(1.dp, p.cardBorder),
-                                shape = RoundedCornerShape(8.dp)
-                            ) {
-                                Text(
-                                    text = "×",
-                                    color = p.textSecondary,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 14.sp,
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                                )
+                            if (isRoadCaptain) {
+                                Surface(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { onClearNavigationRoute() },
+                                    color = p.bgCanvas,
+                                    border = BorderStroke(1.dp, p.cardBorder),
+                                    shape = RoundedCornerShape(8.dp)
+                                ) {
+                                    Text(
+                                        text = "×",
+                                        color = p.textSecondary,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -553,24 +563,26 @@ fun ConvoyRadarMapSection(
                             maxLines = 1
                         )
                     }
-                    Button(
-                        onClick = { showRouteDialog = true },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (activeNavRoute != null) p.liveTactical.copy(alpha = 0.22f) else p.silverSoftBg,
-                            contentColor = if (activeNavRoute != null) p.liveTactical else p.textPrimary
-                        ),
-                        border = BorderStroke(1.dp, if (activeNavRoute != null) p.liveTactical else p.cardBorder),
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
-                        shape = RoundedCornerShape(11.dp),
-                        modifier = Modifier.weight(1.1f)
-                    ) {
-                        Text(
-                            text = strings.routeBtn,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    if (isRoadCaptain) {
+                        Button(
+                            onClick = { showRouteDialog = true },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (activeNavRoute != null) p.liveTactical.copy(alpha = 0.22f) else p.silverSoftBg,
+                                contentColor = if (activeNavRoute != null) p.liveTactical else p.textPrimary
+                            ),
+                            border = BorderStroke(1.dp, if (activeNavRoute != null) p.liveTactical else p.cardBorder),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                            shape = RoundedCornerShape(11.dp),
+                            modifier = Modifier.weight(1.1f)
+                        ) {
+                            Text(
+                                text = strings.routeBtn,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                     Button(
                         onClick = {

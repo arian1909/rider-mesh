@@ -33,10 +33,15 @@ class AudioDspAndCodecTest {
     }
 
     @Test
-    fun unifiedAutoNoiseReductionSuppressesSilenceAndPrependsPreRollOnSpeechOnset() {
-        val dsp = MotorcycleDspProcessor()
+    fun rawPassThroughDefaultsOnAndOptionalNoiseReductionStillSuppressesSilence() {
+        val rawDsp = MotorcycleDspProcessor()
         val silentFrame = ShortArray(MotorcycleDspProcessor.FRAME_SAMPLES) { 8 }
+        val rawOut = rawDsp.processCaptureFrame(silentFrame)
+        assertTrue(rawOut.voiceActive)
+        assertEquals(1, rawOut.framesToTransmit.size)
+        assertEquals(8.toShort(), rawOut.framesToTransmit[0][0])
 
+        val dsp = MotorcycleDspProcessor(noiseReductionEnabled = true)
         repeat(5) {
             val res = dsp.processCaptureFrame(silentFrame)
             assertFalse(res.voiceActive)

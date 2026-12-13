@@ -8,8 +8,10 @@ final class OpusCodecEngine {
     static let channels: Int32 = 1
     static let frameSamples = 320 // 20 ms @ 16 kHz
     private static let maxEncodedBytes = 256
-    private static let maxJitterFrames = 6 // 120 ms hard cap
+    private static let maxJitterFrames = 10 // 200 ms hard cap
+    private static let maxPlcFrames = 4 // 80 ms smooth concealment
     private static let opusApplicationVoip: Int32 = 2048
+    private let minStartBufferFrames: Int
 
     private struct QueuedFrame {
         let seqNum: Int
@@ -23,6 +25,7 @@ final class OpusCodecEngine {
         var lastPlayedSeq = -1
         var consecutivePlcFrames = 0
         var lastPacketReceivedMs: Int64 = 0
+        var firstQueuedAtMs: Int64 = 0
 
         init() {
             var err: Int32 = 0
@@ -43,7 +46,8 @@ final class OpusCodecEngine {
     private let streamsLock = NSLock()
     private var peerStreams: [String: PeerDecoderStream] = [:]
 
-    init() {
+    init(minStartBufferFrames: Int = 1) {
+        self.minStartBufferFrames = max(1, minStartBufferFrames)
         var err: Int32 = 0
         encoder = opus_encoder_create(Self.sampleRate, Self.channels, Self.opusApplicationVoip, &err)
     }
@@ -89,6 +93,9 @@ final class OpusCodecEngine {
             stream = created
         }
 
+        if stream.queue.isEmpty {
+            stream.firstQueuedAtMs = nowMs
+        }
         stream.lastPacketReceivedMs = nowMs
         if stream.queue.contains(where: { $0.seqNum == seqNum }) { return }
         stream.queue.append(QueuedFrame(seqNum: seqNum, opusBytes: opusPayload))
@@ -122,7 +129,12 @@ final class OpusCodecEngine {
             guard let dec = stream.decoder else { continue }
             var contributed = false
 
-            if let peekFrame = stream.queue.first {
+            let bufferingWarmup = minStartBufferFrames > 1 &&
+                stream.lastPlayedSeq == -1 &&
+                stream.queue.count < minStartBufferFrames &&
+                (nowMs - stream.firstQueuedAtMs) < 42
+
+            if let peekFrame = stream.queue.first, !bufferingWarmup {
                 let expectedNext = stream.lastPlayedSeq >= 0 ? ((stream.lastPlayedSeq + 1) & 0xFFFF) : peekFrame.seqNum
                 let seqGap = stream.lastPlayedSeq >= 0 ? Int(Int16(truncatingIfNeeded: peekFrame.seqNum &- expectedNext)) : 0
                 if seqGap == 1 {
@@ -166,9 +178,9 @@ final class OpusCodecEngine {
                         contributed = true
                     }
                 }
-            } else if stream.lastPlayedSeq >= 0 &&
-                stream.consecutivePlcFrames < 2 &&
-                nowMs - stream.lastPacketReceivedMs < 80
+            } else if !bufferingWarmup && stream.lastPlayedSeq >= 0 &&
+                stream.consecutivePlcFrames < Self.maxPlcFrames &&
+                nowMs - stream.lastPacketReceivedMs < 140
             {
                 let decodedCount = stream.decodeScratch.withUnsafeMutableBufferPointer { outPtr in
                     opus_decode(dec, nil, 0, outPtr.baseAddress!, Int32(Self.frameSamples), 0)
@@ -177,14 +189,19 @@ final class OpusCodecEngine {
                     stream.consecutivePlcFrames += 1
                     contributed = true
                 }
-            } else {
+            } else if !bufferingWarmup {
                 stream.lastPlayedSeq = -1
             }
 
             if contributed {
-                let plcScale: Float = stream.consecutivePlcFrames > 0
-                    ? (stream.consecutivePlcFrames == 1 ? 0.85 : 0.65)
-                    : 1.0
+                let plcScale: Float
+                switch stream.consecutivePlcFrames {
+                case 0: plcScale = 1.0
+                case 1: plcScale = 0.90
+                case 2: plcScale = 0.78
+                case 3: plcScale = 0.62
+                default: plcScale = 0.42
+                }
                 for i in 0..<Self.frameSamples {
                     mixFloat[i] += (Float(stream.decodeScratch[i]) / 32768.0) * plcScale
                 }

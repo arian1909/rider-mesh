@@ -237,4 +237,49 @@ class MeshRouterTest {
         assertEquals(1, outOfRangeEvents.size)
         assertEquals(1, rejoinedEvents.size)
     }
+
+    @Test
+    fun captainRouteSyncRoundTripsBinaryAndBroadcastsOverMesh() {
+        val sampleSync = MeshPacket.DecodedRouteSync(
+            action = MeshPacket.ROUTE_ACTION_SET,
+            routeRevision = 1797032100L,
+            destLat = -6.7024123,
+            destLon = 106.9942456,
+            destName = "Puncak Pass",
+            waypoints = listOf(-6.815 to 107.123),
+            sourceUrl = "https://maps.app.goo.gl/test"
+        )
+        val payload = MeshPacket.encodeRouteSyncPayload(sampleSync)
+        val decoded = MeshPacket.decodeRouteSyncPayload(payload)
+        assertNotNull(decoded)
+        assertEquals(MeshPacket.ROUTE_ACTION_SET, decoded!!.action)
+        assertEquals("Puncak Pass", decoded.destName)
+        assertEquals(sampleSync.destLat, decoded.destLat, 0.00001)
+        assertEquals(1, decoded.waypoints.size)
+
+        val memberReceived = mutableListOf<MeshPacket.DecodedRouteSync>()
+        lateinit var captain: MeshRouter
+        lateinit var member: MeshRouter
+
+        captain = MeshRouter(
+            rawLocalNodeId = "1111aaaa",
+            sendToDirectEndpoints = { _, bytes ->
+                member.onPacketReceived("wfd:captain", bytes, 5_000L)
+            }
+        )
+        member = MeshRouter(
+            rawLocalNodeId = "2222bbbb",
+            sendToDirectEndpoints = { _, _ -> },
+            onRouteSyncReceived = { _, _, sync ->
+                memberReceived.add(sync)
+            }
+        )
+
+        captain.onDirectEndpointConnected("wfd:member", "2222bbbb", "Budi", 4_000L)
+        captain.originateRouteSync(sampleSync)
+
+        assertEquals(1, memberReceived.size)
+        assertEquals("Puncak Pass", memberReceived[0].destName)
+        assertEquals(1797032100L, memberReceived[0].routeRevision)
+    }
 }

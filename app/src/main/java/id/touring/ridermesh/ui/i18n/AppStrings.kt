@@ -285,7 +285,11 @@ data class AppStrings(
     val routeParseError: String,
     val routeOfflineFallbackTag: String,
     val routeRemainingLabel: (String, String) -> String,
-    val routeArrivedText: String
+    val routeArrivedText: String,
+    val routeByCaptainBadge: String,
+    val routeCaptainOnlyHint: String,
+    val ttsCaptainRouteSet: (String, String) -> String,
+    val ttsCaptainRouteCleared: (String) -> String
 )
 
 object StringsCatalog {
@@ -532,7 +536,11 @@ object StringsCatalog {
         routeParseError = "Link/lokasi tidak terbaca. Pastikan berisi URL Google Maps atau koordinat valid.",
         routeOfflineFallbackTag = "GARIS OFFLINE",
         routeRemainingLabel = { dist, eta -> "Sisa $dist • ETA $eta" },
-        routeArrivedText = "Tiba di tujuan!"
+        routeArrivedText = "Tiba di tujuan!",
+        routeByCaptainBadge = "Rute Road Captain",
+        routeCaptainOnlyHint = "Hanya Road Captain yang dapat mengatur rute rombongan",
+        ttsCaptainRouteSet = { captain, dest -> "$captain menentukan rute konvoi menuju $dest" },
+        ttsCaptainRouteCleared = { captain -> "$captain menghapus rute konvoi" }
     )
 
     val english = AppStrings(
@@ -778,7 +786,11 @@ object StringsCatalog {
         routeParseError = "Could not parse link/location. Paste a Google Maps URL or coordinates.",
         routeOfflineFallbackTag = "OFFLINE LINE",
         routeRemainingLabel = { dist, eta -> "$dist left • ETA $eta" },
-        routeArrivedText = "Arrived at destination!"
+        routeArrivedText = "Arrived at destination!",
+        routeByCaptainBadge = "Road Captain Route",
+        routeCaptainOnlyHint = "Only the Road Captain can set the convoy route",
+        ttsCaptainRouteSet = { captain, dest -> "$captain set the convoy route to $dest" },
+        ttsCaptainRouteCleared = { captain -> "$captain cleared the convoy route" }
     )
 
     fun forLanguage(language: AppLanguage): AppStrings = when (language) {
