@@ -81,26 +81,26 @@ class WifiDirectMeshTransportTest {
             )
         )
 
-        // Majority bad (2 of 3), but only for 4s (< 7s sustain) -> hold
-        val majorityBad = MeshRouter.BandQualityMetrics(totalPeers = 3, degradedPeers = 2, avgRttMs = 135, maxAudioLossPct = 22)
+        // Majority bad (2 of 3), but only for 8s (< 12s sustain) -> hold
+        val majorityBad = MeshRouter.BandQualityMetrics(totalPeers = 3, degradedPeers = 2, avgRttMs = 175, maxAudioLossPct = 26)
         assertEquals(
             null,
             WifiDirectMeshTransport.decideAdaptiveBandSwitch(
                 currentBand = WifiDirectMeshTransport.Companion.ActiveRadioBand.BAND_5_GHZ,
                 metrics = majorityBad,
-                nowMs = 304_000L,
+                nowMs = 308_000L,
                 lastSwitchMs = 0L,
                 sustainedDegradedSinceMs = 300_000L
             )
         )
 
-        // Sustained >= 7s -> downgrade 5 GHz -> 2.4 GHz
+        // Sustained >= 12s -> downgrade 5 GHz -> 2.4 GHz
         assertEquals(
             WifiDirectMeshTransport.Companion.ActiveRadioBand.BAND_24_GHZ,
             WifiDirectMeshTransport.decideAdaptiveBandSwitch(
                 currentBand = WifiDirectMeshTransport.Companion.ActiveRadioBand.BAND_5_GHZ,
                 metrics = majorityBad,
-                nowMs = 308_000L,
+                nowMs = 313_000L,
                 lastSwitchMs = 0L,
                 sustainedDegradedSinceMs = 300_000L
             )
@@ -114,7 +114,7 @@ class WifiDirectMeshTransportTest {
                 currentBand = WifiDirectMeshTransport.Companion.ActiveRadioBand.BAND_24_GHZ,
                 metrics = clean24,
                 nowMs = 700_000L,
-                lastSwitchMs = 308_000L,
+                lastSwitchMs = 313_000L,
                 sustainedDegradedSinceMs = 0L
             )
         )
@@ -126,7 +126,7 @@ class WifiDirectMeshTransportTest {
                 currentBand = WifiDirectMeshTransport.Companion.ActiveRadioBand.BAND_24_GHZ,
                 metrics = majorityBad,
                 nowMs = 400_000L,
-                lastSwitchMs = 308_000L,
+                lastSwitchMs = 313_000L,
                 sustainedDegradedSinceMs = 380_000L
             )
         )
@@ -138,7 +138,7 @@ class WifiDirectMeshTransportTest {
                 currentBand = WifiDirectMeshTransport.Companion.ActiveRadioBand.BAND_24_GHZ,
                 metrics = majorityBad,
                 nowMs = 520_000L,
-                lastSwitchMs = 308_000L,
+                lastSwitchMs = 313_000L,
                 sustainedDegradedSinceMs = 500_000L
             )
         )

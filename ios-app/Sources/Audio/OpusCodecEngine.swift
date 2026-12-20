@@ -8,8 +8,9 @@ final class OpusCodecEngine {
     static let channels: Int32 = 1
     static let frameSamples = 320 // 20 ms @ 16 kHz
     private static let maxEncodedBytes = 256
-    private static let maxJitterFrames = 10 // 200 ms hard cap
+    private static let maxJitterFrames = 12 // 240 ms hard cap
     private static let maxPlcFrames = 4 // 80 ms smooth concealment
+    private static let driftTrimThreshold = 9 // >= 180 ms queued -> skip 1 frame gracefully
     private static let opusApplicationVoip: Int32 = 2048
     private let minStartBufferFrames: Int
 
@@ -129,10 +130,20 @@ final class OpusCodecEngine {
             guard let dec = stream.decoder else { continue }
             var contributed = false
 
+            if stream.lastPlayedSeq >= 0 {
+                let expectedPre = (stream.lastPlayedSeq + 1) & 0xFFFF
+                while let first = stream.queue.first, Int(Int16(truncatingIfNeeded: first.seqNum &- expectedPre)) < 0 {
+                    stream.queue.removeFirst()
+                }
+            }
+            if stream.queue.count >= Self.driftTrimThreshold {
+                stream.queue.removeFirst()
+            }
+
             let bufferingWarmup = minStartBufferFrames > 1 &&
                 stream.lastPlayedSeq == -1 &&
                 stream.queue.count < minStartBufferFrames &&
-                (nowMs - stream.firstQueuedAtMs) < 42
+                (nowMs - stream.firstQueuedAtMs) < 62
 
             if let peekFrame = stream.queue.first, !bufferingWarmup {
                 let expectedNext = stream.lastPlayedSeq >= 0 ? ((stream.lastPlayedSeq + 1) & 0xFFFF) : peekFrame.seqNum
@@ -155,6 +166,15 @@ final class OpusCodecEngine {
                     if decodedCount > 0 {
                         stream.lastPlayedSeq = expectedNext
                         stream.consecutivePlcFrames = 0
+                        contributed = true
+                    }
+                } else if seqGap >= 2 && seqGap <= 3 && stream.consecutivePlcFrames < Self.maxPlcFrames {
+                    let decodedCount = stream.decodeScratch.withUnsafeMutableBufferPointer { outPtr in
+                        opus_decode(dec, nil, 0, outPtr.baseAddress!, Int32(Self.frameSamples), 0)
+                    }
+                    if decodedCount > 0 {
+                        stream.lastPlayedSeq = expectedNext
+                        stream.consecutivePlcFrames += 1
                         contributed = true
                     }
                 } else {
@@ -180,17 +200,19 @@ final class OpusCodecEngine {
                 }
             } else if !bufferingWarmup && stream.lastPlayedSeq >= 0 &&
                 stream.consecutivePlcFrames < Self.maxPlcFrames &&
-                nowMs - stream.lastPacketReceivedMs < 140
+                nowMs - stream.lastPacketReceivedMs < 160
             {
                 let decodedCount = stream.decodeScratch.withUnsafeMutableBufferPointer { outPtr in
                     opus_decode(dec, nil, 0, outPtr.baseAddress!, Int32(Self.frameSamples), 0)
                 }
                 if decodedCount > 0 {
+                    stream.lastPlayedSeq = (stream.lastPlayedSeq + 1) & 0xFFFF
                     stream.consecutivePlcFrames += 1
                     contributed = true
                 }
             } else if !bufferingWarmup {
                 stream.lastPlayedSeq = -1
+                stream.consecutivePlcFrames = 0
             }
 
             if contributed {

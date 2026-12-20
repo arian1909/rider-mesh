@@ -1067,6 +1067,24 @@ fun ActiveRideScreen(
                             }
                         }
 
+                        if (state.voiceDiagSummary.isNotBlank()) {
+                            Surface(
+                                color = p.cardElevated,
+                                shape = RoundedCornerShape(9.dp),
+                                border = BorderStroke(1.dp, p.cardBorder.copy(alpha = 0.6f))
+                            ) {
+                                Text(
+                                    text = state.voiceDiagSummary,
+                                    color = p.accentSilver,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 9.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+
                         state.recentEvents.take(4).forEach { rawEvent ->
                             val parsed = parseActivityLogEntry(rawEvent)
                             val tint = when (parsed.level) {

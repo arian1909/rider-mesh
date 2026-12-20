@@ -103,6 +103,7 @@ data class RideSessionUiState(
     val activeNavRoute: ActiveNavRouteState? = null,
     val isResolvingNavRoute: Boolean = false,
     val navRouteError: String? = null,
+    val voiceDiagSummary: String = "",
     val recentEvents: List<String> = emptyList()
 )
 
@@ -744,7 +745,15 @@ class MeshIntercomService : Service() {
 
                 if (tick % 3 == 0) {
                     sendImmediateHeartbeat()
-                    meshTransport.evaluateSmartBandFailover(meshRouter.snapshotBandQuality())
+                    val q = meshRouter.snapshotBandQuality()
+                    meshTransport.evaluateSmartBandFailover(q)
+                    val freq = meshTransport.currentGroupFrequencyMhz()
+                    val bandLabel = if (freq > 0) "${freq}MHz" else "?"
+                    val st = audioController.opusEngine.snapshotStats()
+                    val ur = audioController.getAudioTrackUnderruns()
+                    val encMs = String.format(java.util.Locale.US, "%.1f", st.lastEncodeUs / 1000.0)
+                    val diag = "$bandLabel • RTT ${q.avgRttMs}ms • Loss ${q.maxAudioLossPct}% • Enc ${encMs}ms • Q${st.maxQueueDepth} • FEC${st.totalFecRecovered} • PLC${st.totalPlcFrames} • Drp${st.totalLateDropped} • UR$ur"
+                    _uiState.update { it.copy(voiceDiagSummary = diag) }
                     val activePeers = peersSnapshot.count {
                         it.connectionState != PeerConnectionState.OUT_OF_RANGE_WAITING
                     }

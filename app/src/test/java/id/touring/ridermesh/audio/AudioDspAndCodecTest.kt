@@ -108,6 +108,33 @@ class AudioDspAndCodecTest {
         assertTrue(f2.isNotEmpty())
     }
 
+    @Test
+    fun lateFrameArrivingAfterFecRecoveryIsDroppedInsteadOfStutteringBackwards() {
+        val opus = OpusCodecEngine()
+        val speech = ShortArray(OpusCodecEngine.FRAME_SAMPLES) { i ->
+            (sin(2.0 * PI * 640.0 * i / 16000.0) * 9500.0).toInt().toShort()
+        }
+        val f1 = opus.encodeFrame(speech)
+        val f2 = opus.encodeFrame(speech)
+        val f3 = opus.encodeFrame(speech)
+        val out = ShortArray(OpusCodecEngine.FRAME_SAMPLES)
+
+        opus.pushIncomingFrame("aaaa1111", 1, f1)
+        assertTrue(opus.mixNextPlayoutFrame(out))
+
+        // seq 3 arrives early before seq 2 -> FEC recovers seq 2 and keeps seq 3 queued
+        opus.pushIncomingFrame("aaaa1111", 3, f3)
+        assertTrue(opus.mixNextPlayoutFrame(out))
+
+        // Late seq 2 finally arrives -> must be dropped instead of replaying backwards!
+        opus.pushIncomingFrame("aaaa1111", 2, f2)
+        assertTrue(opus.mixNextPlayoutFrame(out))
+
+        val stats = opus.snapshotStats()
+        assertEquals(1L, stats.totalFecRecovered)
+        assertEquals(1L, stats.totalLateDropped)
+    }
+
     private fun rmsRange(arr: FloatArray, from: Int, to: Int): Float {
         var sum = 0.0
         for (i in from until to) {

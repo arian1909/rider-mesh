@@ -351,10 +351,10 @@ class BleL2capBridge(
             val adv = btAdapter?.bluetoothLeAdvertiser ?: return
             advertiser = adv
             val settings = AdvertiseSettings.Builder()
-                .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
+                .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_BALANCED)
                 .setConnectable(true)
                 .setTimeout(0)
-                .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
+                .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM)
                 .build()
             val data = AdvertiseData.Builder()
                 .setIncludeDeviceName(false)
@@ -393,10 +393,11 @@ class BleL2capBridge(
                     .setServiceUuid(ParcelUuid(BRIDGE_SERVICE_UUID))
                     .build()
             )
-            val highDuty = activeConvoy != null && activeLinks.isEmpty()
+            // Keep BLE scanning low-power so 2.4 GHz combo chips never starve Wi-Fi Direct UDP or TWS SCO audio
+            val highDuty = false
             scanModeHighDuty = highDuty
             val settings = ScanSettings.Builder()
-                .setScanMode(if (highDuty) ScanSettings.SCAN_MODE_BALANCED else ScanSettings.SCAN_MODE_LOW_POWER)
+                .setScanMode(ScanSettings.SCAN_MODE_LOW_POWER)
                 .build()
             leScanner.startScan(filters, settings, scanCallback)
             isScanning = true
@@ -410,7 +411,7 @@ class BleL2capBridge(
     @SuppressLint("MissingPermission")
     private fun reapplyScanModeIfNeeded() {
         if (!isScanning) return
-        val desiredHighDuty = activeConvoy != null && activeLinks.isEmpty()
+        val desiredHighDuty = false
         if (desiredHighDuty != scanModeHighDuty) {
             stopBleScan()
             startBleScan()
@@ -449,7 +450,7 @@ class BleL2capBridge(
         }
 
         val lastProbe = probingAddresses[address] ?: 0L
-        if (now - lastProbe < 12_000L) return
+        if (now - lastProbe < 45_000L) return
         probingAddresses[address] = now
 
         try {
@@ -460,12 +461,6 @@ class BleL2capBridge(
                     override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
                         if (newState == BluetoothProfile.STATE_CONNECTED) {
                             try {
-                                gatt.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)
-                                gatt.setPreferredPhy(
-                                    BluetoothDevice.PHY_LE_2M_MASK,
-                                    BluetoothDevice.PHY_LE_2M_MASK,
-                                    BluetoothDevice.PHY_OPTION_NO_PREFERRED
-                                )
                                 gatt.discoverServices()
                             } catch (_: SecurityException) {
                                 gatt.close()

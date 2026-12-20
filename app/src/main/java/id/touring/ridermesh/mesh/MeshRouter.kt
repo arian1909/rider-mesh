@@ -580,7 +580,7 @@ class MeshRouter(
                 rttSum += rec.rttMs
                 rttCount++
             }
-            if (rec.rttMs >= 115 || lossRecent >= 14) {
+            if (rec.rttMs >= 160 || lossRecent >= 22) {
                 degraded++
             }
         }

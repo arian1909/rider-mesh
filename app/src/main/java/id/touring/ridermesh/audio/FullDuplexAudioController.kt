@@ -53,17 +53,27 @@ class FullDuplexAudioController(
 ) {
     val deviceRouter = AudioDeviceRouter(context)
     val dspProcessor = MotorcycleDspProcessor()
-    val opusEngine = OpusCodecEngine(minStartBufferFrames = 2)
+    val opusEngine = OpusCodecEngine(minStartBufferFrames = 3)
 
     private val txVoiceExecutor = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "konvox-voice-tx").apply {
+        Thread({
+            try {
+                Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
+            } catch (_: Exception) {
+            }
+            r.run()
+        }, "konvox-voice-tx").apply {
             isDaemon = true
             priority = Thread.MAX_PRIORITY
         }
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private var captureJob: Job? = null
-    private var playoutJob: Job? = null
+    @Volatile
+    private var sessionRunning = false
+    private var captureThread: Thread? = null
+    private var playoutThread: Thread? = null
+    @Volatile
+    private var lastTrackUnderrunCount: Int = 0
 
     private var aec: AcousticEchoCanceler? = null
     private var ns: NoiseSuppressor? = null
@@ -207,19 +217,24 @@ class FullDuplexAudioController(
 
     @SuppressLint("MissingPermission")
     fun startFullDuplexSession() {
-        if (captureJob?.isActive == true) return
+        if (sessionRunning) return
+        sessionRunning = true
 
         deviceRouter.startCommunicationRouting()
         dspProcessor.reset()
         opusEngine.clear()
+        lastTrackUnderrunCount = 0
 
-        captureJob = scope.launch(Dispatchers.IO) {
-            Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+        captureThread = Thread({
+            try {
+                Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+            } catch (_: Exception) {
+            }
             val minBuf = AudioRecord.getMinBufferSize(
                 MotorcycleDspProcessor.SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT
-            ).coerceAtLeast(MotorcycleDspProcessor.FRAME_SAMPLES * 2 * 6)
+            ).coerceAtLeast(MotorcycleDspProcessor.FRAME_SAMPLES * 2 * 8)
 
             val record = try {
                 AudioRecord(
@@ -230,12 +245,12 @@ class FullDuplexAudioController(
                     minBuf
                 )
             } catch (_: Exception) {
-                return@launch
+                return@Thread
             }
 
             if (record.state != AudioRecord.STATE_INITIALIZED) {
                 record.release()
-                return@launch
+                return@Thread
             }
 
             attachHardwareEffects(record.audioSessionId)
@@ -244,7 +259,7 @@ class FullDuplexAudioController(
             try {
                 record.startRecording()
                 playRisingEarcon()
-                while (isActive) {
+                while (sessionRunning && !Thread.currentThread().isInterrupted) {
                     val read = record.read(pcmBuf, 0, pcmBuf.size)
                     if (read == pcmBuf.size) {
                         if (isMicMuted || pausedByPhoneCall) {
@@ -264,7 +279,11 @@ class FullDuplexAudioController(
                             }
                         }
                     } else {
-                        delay(5)
+                        try {
+                            Thread.sleep(4L)
+                        } catch (_: InterruptedException) {
+                            break
+                        }
                     }
                 }
             } finally {
@@ -277,15 +296,22 @@ class FullDuplexAudioController(
                 }
                 record.release()
             }
+        }, "konvox-audio-cap").apply {
+            isDaemon = true
+            priority = Thread.MAX_PRIORITY
+            start()
         }
 
-        playoutJob = scope.launch(Dispatchers.IO) {
-            Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+        playoutThread = Thread({
+            try {
+                Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+            } catch (_: Exception) {
+            }
             val minOutBuf = AudioTrack.getMinBufferSize(
                 OpusCodecEngine.SAMPLE_RATE,
                 AudioFormat.CHANNEL_OUT_MONO,
                 AudioFormat.ENCODING_PCM_16BIT
-            ).coerceAtLeast(OpusCodecEngine.FRAME_SAMPLES * 2 * 6)
+            ).coerceAtLeast(OpusCodecEngine.FRAME_SAMPLES * 2 * 8)
 
             val track = try {
                 AudioTrack.Builder()
@@ -305,19 +331,19 @@ class FullDuplexAudioController(
                     .setBufferSizeInBytes(minOutBuf)
                     .build()
             } catch (_: Exception) {
-                return@launch
+                return@Thread
             }
 
             if (track.state != AudioTrack.STATE_INITIALIZED) {
                 track.release()
-                return@launch
+                return@Thread
             }
 
             val mixBuf = ShortArray(OpusCodecEngine.FRAME_SAMPLES)
             try {
                 track.play()
 
-                while (isActive) {
+                while (sessionRunning && !Thread.currentThread().isInterrupted) {
                     if (!pausedByPhoneCall) {
                         val hasPeerAudio = opusEngine.mixNextPlayoutFrame(mixBuf)
                         val earconFrame = earconQueue.poll()
@@ -335,8 +361,15 @@ class FullDuplexAudioController(
                             mixBuf.fill(0)
                             track.write(mixBuf, 0, mixBuf.size)
                         }
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+                            lastTrackUnderrunCount = track.underrunCount
+                        }
                     } else {
-                        delay(20L)
+                        try {
+                            Thread.sleep(20L)
+                        } catch (_: InterruptedException) {
+                            break
+                        }
                     }
                 }
             } finally {
@@ -346,14 +379,21 @@ class FullDuplexAudioController(
                 }
                 track.release()
             }
+        }, "konvox-audio-play").apply {
+            isDaemon = true
+            priority = Thread.MAX_PRIORITY
+            start()
         }
     }
 
+    fun getAudioTrackUnderruns(): Int = lastTrackUnderrunCount
+
     fun stopFullDuplexSession() {
-        captureJob?.cancel()
-        playoutJob?.cancel()
-        captureJob = null
-        playoutJob = null
+        sessionRunning = false
+        captureThread?.interrupt()
+        playoutThread?.interrupt()
+        captureThread = null
+        playoutThread = null
         opusEngine.clear()
         earconQueue.clear()
         deviceRouter.stopCommunicationRouting()

@@ -18,6 +18,7 @@ import android.net.wifi.p2p.nsd.WifiP2pDnsSdServiceInfo
 import android.net.wifi.p2p.nsd.WifiP2pDnsSdServiceRequest
 import android.os.Build
 import android.os.Looper
+import android.os.Process
 import androidx.core.content.ContextCompat
 import id.touring.ridermesh.model.ConvoyConfig
 import id.touring.ridermesh.model.DiscoveredConvoy
@@ -87,7 +88,7 @@ class WifiDirectMeshTransport(
         private const val UDP_PEER_TIMEOUT_MS = 5_500L
         private const val BACKUP_HOST_BASE_WAIT_MS = 9_000L
         internal const val BAND_SWITCH_COOLDOWN_MS = 180_000L // 3 minutes anti-ping-pong dwell
-        internal const val BAND_5G_DOWNGRADE_SUSTAIN_MS = 7_000L
+        internal const val BAND_5G_DOWNGRADE_SUSTAIN_MS = 12_000L
         internal const val BAND_24G_UPGRADE_SUSTAIN_MS = 14_000L
         private const val BAND_SWITCH_GRACE_MS = 14_000L
 
@@ -110,7 +111,7 @@ class WifiDirectMeshTransport(
             return when (currentBand) {
                 ActiveRadioBand.BAND_5_GHZ -> {
                     if (badDuration >= BAND_5G_DOWNGRADE_SUSTAIN_MS &&
-                        (metrics.maxAudioLossPct >= 14 || metrics.avgRttMs >= 115)
+                        (metrics.maxAudioLossPct >= 22 || metrics.avgRttMs >= 160)
                     ) {
                         ActiveRadioBand.BAND_24_GHZ
                     } else null
@@ -119,7 +120,7 @@ class WifiDirectMeshTransport(
                 ActiveRadioBand.BAND_24_GHZ -> {
                     // Asymmetric rule: stay on 2.4 GHz if audio is already clean; only return to 5 GHz on heavy 2.4 GHz interference
                     if (badDuration >= BAND_24G_UPGRADE_SUSTAIN_MS &&
-                        (metrics.avgRttMs >= 120 || metrics.maxAudioLossPct >= 15)
+                        (metrics.avgRttMs >= 160 || metrics.maxAudioLossPct >= 22)
                     ) {
                         ActiveRadioBand.BAND_5_GHZ
                     } else null
@@ -221,7 +222,20 @@ class WifiDirectMeshTransport(
     private var channel: WifiP2pManager.Channel? = null
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val udpSendExecutor = Executors.newSingleThreadExecutor()
+    private val udpSendExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread({
+            try {
+                Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
+            } catch (_: Exception) {
+            }
+            r.run()
+        }, "konvox-udp-tx").apply {
+            isDaemon = true
+            priority = Thread.MAX_PRIORITY
+        }
+    }
+
+    fun currentGroupFrequencyMhz(): Int = groupFrequencyMhz
 
     private data class UdpPeerState(
         val endpointId: String,
@@ -475,7 +489,12 @@ class WifiDirectMeshTransport(
         }
 
         if (targets.isEmpty()) return
+        val enqueuedMs = System.currentTimeMillis()
+        val isAudioPacket = payloadCopy.size >= 3 && payloadCopy[2] == MeshPacket.TYPE_AUDIO_OPUS
         udpSendExecutor.execute {
+            if (isAudioPacket && (System.currentTimeMillis() - enqueuedMs) > 120L) {
+                return@execute
+            }
             for ((addr, port) in targets) {
                 try {
                     val pkt = DatagramPacket(payloadCopy, payloadCopy.size, addr, port)
@@ -952,24 +971,30 @@ class WifiDirectMeshTransport(
         val active = activeConvoy ?: return
 
         udpReceiveJob = scope.launch(Dispatchers.IO) {
+            try {
+                Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+            } catch (_: Exception) {
+            }
             var localP2pAddr: Inet4Address? = null
-            if (!isGo) {
-                // Wait briefly for DHCP to finish assigning 192.168.49.x on p2p* interface
-                repeat(16) {
-                    localP2pAddr = findLocalP2pIpv4()
-                    if (localP2pAddr != null) return@repeat
-                    delay(180L)
-                }
+            // Wait briefly for DHCP / P2P interface IPv4 to appear
+            repeat(if (isGo) 6 else 16) {
+                localP2pAddr = findLocalP2pIpv4()
+                if (localP2pAddr != null) return@repeat
+                delay(180L)
             }
 
             val socket = try {
+                val bindAddr = localP2pAddr
                 val sock = if (isGo) {
                     DatagramSocket(null).apply {
                         reuseAddress = true
-                        bind(InetSocketAddress(UDP_MESH_PORT))
+                        if (bindAddr != null) {
+                            bind(InetSocketAddress(bindAddr, UDP_MESH_PORT))
+                        } else {
+                            bind(InetSocketAddress(UDP_MESH_PORT))
+                        }
                     }
                 } else {
-                    val bindAddr = localP2pAddr
                     if (bindAddr != null) {
                         DatagramSocket(null).apply {
                             reuseAddress = true
@@ -979,8 +1004,8 @@ class WifiDirectMeshTransport(
                         DatagramSocket()
                     }
                 }
-                sock.receiveBufferSize = 131_072
-                sock.sendBufferSize = 131_072
+                sock.receiveBufferSize = 262_144
+                sock.sendBufferSize = 262_144
                 // Mark packets with DSCP EF / IPTOS_LOWDELAY (0xB8) for Wi-Fi WMM AC_VO voice queue
                 try {
                     sock.trafficClass = 0xB8
@@ -1239,9 +1264,9 @@ class WifiDirectMeshTransport(
                     if (isGroupOwnerNow && udpPeers.size != lastAdvertisedPeerCount) {
                         registerLocalDnsSdService(active)
                     }
-                    // 5. Split-brain auto-merge: evaluate previously discovered peers, then trigger next async DNS-SD probe
+                    // 5. Split-brain auto-merge: throttle off-channel DNS-SD probes heavily while active voice peers are connected
                     val myCount = udpPeers.size
-                    val probeInterval = if (myCount == 0) 5_500L else 15_000L
+                    val probeInterval = if (myCount == 0) 5_500L else 45_000L
                     if (isGroupOwnerNow && (myCount == 0 || !active.isCreator) && now - lastHostMergeCheckMs >= probeInterval) {
                         lastHostMergeCheckMs = now
                         val superiorHost = discoveredServices.values.firstOrNull { other ->
@@ -1279,7 +1304,7 @@ class WifiDirectMeshTransport(
         val now = System.currentTimeMillis()
         val majorityDegraded = metrics.totalPeers > 0 &&
             (metrics.degradedPeers * 2 > metrics.totalPeers) &&
-            (metrics.maxAudioLossPct >= 14 || metrics.avgRttMs >= 115)
+            (metrics.maxAudioLossPct >= 22 || metrics.avgRttMs >= 160)
 
         if (!majorityDegraded) {
             sustainedDegradedSinceMs = 0L
