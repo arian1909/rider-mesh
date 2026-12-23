@@ -54,6 +54,7 @@ data class MeshPacket(
         const val TYPE_GPX_CHUNK: Byte = 0x0B
         const val TYPE_RIDER_STATUS: Byte = 0x0C
         const val TYPE_ROUTE_SYNC: Byte = 0x0D
+        const val TYPE_AUDIO_BUNDLE: Byte = 0x0E
 
         const val ROUTE_ACTION_CLEAR: Int = 0
         const val ROUTE_ACTION_SET: Int = 1
@@ -62,7 +63,7 @@ data class MeshPacket(
 
         fun priorityRank(type: Byte): Int = when (type) {
             TYPE_SOS_CRASH_ALERT -> 0
-            TYPE_AUDIO_OPUS -> 1
+            TYPE_AUDIO_OPUS, TYPE_AUDIO_BUNDLE -> 1
             TYPE_HAZARD_WAYPOINT, TYPE_QUICK_ALERT, TYPE_ROUTE_SYNC -> 2
             TYPE_RIDER_STATUS -> 3
             TYPE_MUSIC_SYNC_CTRL -> 4
@@ -423,6 +424,37 @@ data class MeshPacket(
                 waypoints = waypoints,
                 sourceUrl = sourceUrl
             )
+        }
+
+        fun encodeAudioBundlePayload(frames: List<ByteArray>): ByteArray {
+            val clamped = frames.filter { it.isNotEmpty() && it.size <= 255 }.take(4)
+            var size = 1
+            for (f in clamped) size += 1 + f.size
+            val out = ByteArray(size)
+            out[0] = clamped.size.toByte()
+            var offset = 1
+            for (f in clamped) {
+                out[offset++] = f.size.toByte()
+                System.arraycopy(f, 0, out, offset, f.size)
+                offset += f.size
+            }
+            return out
+        }
+
+        fun decodeAudioBundlePayload(bytes: ByteArray): List<ByteArray>? {
+            if (bytes.isEmpty()) return null
+            val count = bytes[0].toInt() and 0xFF
+            if (count !in 1..4) return null
+            val frames = ArrayList<ByteArray>(count)
+            var offset = 1
+            repeat(count) {
+                if (offset >= bytes.size) return null
+                val len = bytes[offset++].toInt() and 0xFF
+                if (len == 0 || offset + len > bytes.size) return null
+                frames.add(bytes.copyOfRange(offset, offset + len))
+                offset += len
+            }
+            return frames
         }
     }
 

@@ -16,7 +16,13 @@ struct ConvoyRadarMapView: View {
     @State private var manualLat = -6.2088
     @State private var manualLon = 106.8456
     @State private var showRouteSheet = false
+    @State private var routeSheetTab = 0
     @State private var routeInputDraft = ""
+    @State private var placeSearchQuery = ""
+    @State private var placeSearchResults: [PlaceSearchResult] = []
+    @State private var isSearchingPlaces = false
+    @State private var placeSearchAttempted = false
+    @State private var searchDebounceWork: DispatchWorkItem? = nil
 
     private var s: AppStrings { viewModel.strings }
     private var isSelfCaptain: Bool { viewModel.activeConvoy?.isCreator == true }
@@ -438,44 +444,182 @@ struct ConvoyRadarMapView: View {
     }
 
     @ViewBuilder
+    private func routeSearchTabView() -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            TextField(s.routeSearchPlaceholder, text: $placeSearchQuery)
+                .textFieldStyle(.roundedBorder)
+                .autocapitalization(.none)
+                .disableAutocorrection(true)
+                .onChange(of: placeSearchQuery) { newVal in
+                    schedulePlaceSearch(newVal)
+                }
+
+            if isSearchingPlaces {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text(s.routeSearching)
+                        .font(.caption)
+                        .foregroundColor(palette.textSecondary)
+                }
+                .padding(.vertical, 4)
+            } else if !placeSearchResults.isEmpty {
+                ScrollView {
+                    VStack(spacing: 7) {
+                        ForEach(placeSearchResults) { place in
+                            Button {
+                                viewModel.loadNavigationFromDestination(
+                                    destLat: place.point.latitude,
+                                    destLon: place.point.longitude,
+                                    destName: place.name
+                                )
+                                showRouteSheet = false
+                            } label: {
+                                HStack(spacing: 8) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(place.name)
+                                            .font(.caption.bold())
+                                            .foregroundColor(palette.textPrimary)
+                                            .lineLimit(1)
+                                        if !place.subtitle.isEmpty {
+                                            Text(place.subtitle)
+                                                .font(.caption2)
+                                                .foregroundColor(palette.textSecondary)
+                                                .lineLimit(1)
+                                        }
+                                    }
+                                    Spacer()
+                                    if let dist = place.distanceMeters {
+                                        Text(GeoMath.formatDistance(dist))
+                                            .font(.system(size: 10.5, weight: .bold))
+                                            .foregroundColor(palette.accentSilver)
+                                    }
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 9)
+                                .background(palette.cardElevated)
+                                .cornerRadius(10)
+                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.cardBorder, lineWidth: 1))
+                            }
+                        }
+                    }
+                }
+                .frame(maxHeight: 280)
+            } else if placeSearchAttempted {
+                Text(s.routeSearchEmpty)
+                    .font(.caption)
+                    .foregroundColor(palette.textSecondary)
+            }
+
+            if viewModel.activeNavRoute != nil {
+                Button {
+                    viewModel.clearNavigationRoute()
+                    showRouteSheet = false
+                } label: {
+                    Text(s.routeClearBtn)
+                        .font(.caption.bold())
+                        .foregroundColor(palette.dangerTactical)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .overlay(RoundedRectangle(cornerRadius: 11).stroke(palette.dangerTactical, lineWidth: 1))
+                }
+            }
+        }
+    }
+
+    private func schedulePlaceSearch(_ raw: String) {
+        searchDebounceWork?.cancel()
+        let q = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard q.count >= 2 else {
+            placeSearchResults = []
+            isSearchingPlaces = false
+            placeSearchAttempted = false
+            return
+        }
+        isSearchingPlaces = true
+        let work = DispatchWorkItem {
+            viewModel.searchNavigationPlaces(query: q) { results in
+                placeSearchResults = results
+                isSearchingPlaces = false
+                placeSearchAttempted = true
+            }
+        }
+        searchDebounceWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: work)
+    }
+
+    @ViewBuilder
     private func routeInputSheetView() -> some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(s.routeDialogTitle)
                 .font(.headline.bold())
                 .foregroundColor(palette.textPrimary)
-            Text(s.routeDialogHint)
-                .font(.caption)
-                .foregroundColor(palette.textSecondary)
-            TextField("https://maps.app.goo.gl/...", text: $routeInputDraft)
-                .textFieldStyle(.roundedBorder)
-                .autocapitalization(.none)
-                .disableAutocorrection(true)
-            HStack(spacing: 10) {
+
+            HStack(spacing: 3) {
                 Button {
-                    if let clip = UIPasteboard.general.string, !clip.isEmpty {
-                        routeInputDraft = clip
-                    }
+                    routeSheetTab = 0
                 } label: {
-                    Text(s.routePasteBtn)
+                    Text(s.routeTabSearch)
                         .font(.caption.bold())
+                        .foregroundColor(routeSheetTab == 0 ? palette.heroOnAccent : palette.textSecondary)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                        .overlay(RoundedRectangle(cornerRadius: 11).stroke(palette.cardBorder, lineWidth: 1))
+                        .padding(.vertical, 8)
+                        .background(routeSheetTab == 0 ? palette.accentPrimary : Color.clear)
+                        .cornerRadius(8)
                 }
-                if viewModel.activeNavRoute != nil {
+                Button {
+                    routeSheetTab = 1
+                } label: {
+                    Text(s.routeTabLink)
+                        .font(.caption.bold())
+                        .foregroundColor(routeSheetTab == 1 ? palette.heroOnAccent : palette.textSecondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background(routeSheetTab == 1 ? palette.accentPrimary : Color.clear)
+                        .cornerRadius(8)
+                }
+            }
+            .padding(3)
+            .background(palette.cardElevated)
+            .cornerRadius(11)
+
+            if routeSheetTab == 0 {
+                routeSearchTabView()
+            } else {
+                Text(s.routeDialogHint)
+                    .font(.caption)
+                    .foregroundColor(palette.textSecondary)
+                TextField("https://maps.app.goo.gl/...", text: $routeInputDraft)
+                    .textFieldStyle(.roundedBorder)
+                    .autocapitalization(.none)
+                    .disableAutocorrection(true)
+                HStack(spacing: 10) {
                     Button {
-                        viewModel.clearNavigationRoute()
-                        showRouteSheet = false
+                        if let clip = UIPasteboard.general.string, !clip.isEmpty {
+                            routeInputDraft = clip
+                        }
                     } label: {
-                        Text(s.routeClearBtn)
+                        Text(s.routePasteBtn)
                             .font(.caption.bold())
-                            .foregroundColor(palette.dangerTactical)
-                            .padding(.horizontal, 14)
+                            .frame(maxWidth: .infinity)
                             .padding(.vertical, 10)
-                            .overlay(RoundedRectangle(cornerRadius: 11).stroke(palette.dangerTactical, lineWidth: 1))
+                            .overlay(RoundedRectangle(cornerRadius: 11).stroke(palette.cardBorder, lineWidth: 1))
+                    }
+                    if viewModel.activeNavRoute != nil {
+                        Button {
+                            viewModel.clearNavigationRoute()
+                            showRouteSheet = false
+                        } label: {
+                            Text(s.routeClearBtn)
+                                .font(.caption.bold())
+                                .foregroundColor(palette.dangerTactical)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 10)
+                                .overlay(RoundedRectangle(cornerRadius: 11).stroke(palette.dangerTactical, lineWidth: 1))
+                        }
                     }
                 }
             }
+
             if let err = viewModel.navRouteError, !err.isEmpty {
                 Text(err).font(.caption).foregroundColor(palette.dangerTactical)
             }
@@ -489,18 +633,20 @@ struct ConvoyRadarMapView: View {
                         .padding(.vertical, 12)
                         .overlay(RoundedRectangle(cornerRadius: 11).stroke(palette.cardBorder, lineWidth: 1))
                 }
-                Button {
-                    guard !routeInputDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-                    viewModel.loadNavigationFromMapsLink(routeInputDraft)
-                    showRouteSheet = false
-                } label: {
-                    Text(s.routeStartBtn)
-                        .font(.subheadline.bold())
-                        .foregroundColor(Color(hex: 0x0A0B0E))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(palette.liveTactical)
-                        .cornerRadius(11)
+                if routeSheetTab == 1 {
+                    Button {
+                        guard !routeInputDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                        viewModel.loadNavigationFromMapsLink(routeInputDraft)
+                        showRouteSheet = false
+                    } label: {
+                        Text(s.routeStartBtn)
+                            .font(.subheadline.bold())
+                            .foregroundColor(Color(hex: 0x0A0B0E))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(palette.liveTactical)
+                            .cornerRadius(11)
+                    }
                 }
             }
         }

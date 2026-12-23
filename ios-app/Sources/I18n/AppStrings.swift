@@ -251,6 +251,22 @@ struct AppStrings {
     let routeCaptainOnlyHint: String
     let ttsCaptainRouteSet: (String, String) -> String
     let ttsCaptainRouteCleared: (String) -> String
+    // Place Search & Hybrid/Offline Mode
+    let routeTabSearch: String
+    let routeTabLink: String
+    let routeSearchPlaceholder: String
+    let routeSearching: String
+    let routeSearchEmpty: String
+    let modeSelectorTitle: String
+    let modeOfflineBtn: String
+    let modeHybridBtn: String
+    let modeOfflineDesc: String
+    let modeHybridDesc: String
+    let voiceRelayToggleTitle: String
+    let voiceRelayToggleSub: String
+    let relayStbLabel: String
+    let relayMqttLabel: String
+    let relayOffLabel: String
 
     static let indonesian = AppStrings(
         appTagline: "Interkom Touring Hybrid • Suara 100% Offline Mesh",
@@ -452,8 +468,8 @@ struct AppStrings {
         ttsStatusUpdate: { sender, status in "Info dari \(sender), \(status)" },
         ttsPinFrom: { sender, label in "\(sender) menandai \(label) di peta" },
         routeBtn: "Rute Maps",
-        routeDialogTitle: "Tempel Link Google Maps",
-        routeDialogHint: "Salin link Bagikan Rute dari Google Maps (maps.app.goo.gl / URL) lalu tempel di sini untuk navigasi di dalam KONVOX.",
+        routeDialogTitle: "Atur Tujuan Konvoi",
+        routeDialogHint: "Cari tempat langsung di peta atau tempel link Bagikan Rute dari Google Maps untuk navigasi di KONVOX.",
         routePasteBtn: "Tempel Clipboard",
         routeStartBtn: "Mulai Navigasi",
         routeClearBtn: "Hapus Rute",
@@ -465,7 +481,22 @@ struct AppStrings {
         routeByCaptainBadge: "Rute Road Captain",
         routeCaptainOnlyHint: "Hanya Road Captain yang dapat mengatur rute rombongan",
         ttsCaptainRouteSet: { captain, dest in "\(captain) menentukan rute konvoi menuju \(dest)" },
-        ttsCaptainRouteCleared: { captain in "\(captain) menghapus rute konvoi" }
+        ttsCaptainRouteCleared: { captain in "\(captain) menghapus rute konvoi" },
+        routeTabSearch: "Cari Tempat",
+        routeTabLink: "Link Maps",
+        routeSearchPlaceholder: "Cari cafe, SPBU, kota, wisata...",
+        routeSearching: "Mencari lokasi...",
+        routeSearchEmpty: "Tidak ada hasil ditemukan. Coba kata kunci lain.",
+        modeSelectorTitle: "Mode Koneksi",
+        modeOfflineBtn: "Full Offline",
+        modeHybridBtn: "Hybrid Data",
+        modeOfflineDesc: "100% Mesh lokal (Wi-Fi / BLE) • 0 kuota internet",
+        modeHybridDesc: "Mesh lokal utama + Relay E2E STB / cadangan MQTT via paket data",
+        voiceRelayToggleTitle: "Suara via 4G (Uji Coba)",
+        voiceRelayToggleSub: "Kirim suara bundel lewat relay data meski teman masih dekat",
+        relayStbLabel: "RLY:STB",
+        relayMqttLabel: "RLY:MQTT",
+        relayOffLabel: "RLY:OFF"
     )
 
     static let english = AppStrings(
@@ -668,8 +699,8 @@ struct AppStrings {
         ttsStatusUpdate: { sender, status in "Update from \(sender), \(status)" },
         ttsPinFrom: { sender, label in "\(sender) pinned \(label) on the map" },
         routeBtn: "Route",
-        routeDialogTitle: "Paste Google Maps Link",
-        routeDialogHint: "Copy a Share Route link from Google Maps (maps.app.goo.gl / URL) and paste it here to navigate inside KONVOX.",
+        routeDialogTitle: "Set Convoy Destination",
+        routeDialogHint: "Search a place directly or paste a Google Maps Share Route link to navigate inside KONVOX.",
         routePasteBtn: "Paste Clipboard",
         routeStartBtn: "Start Navigation",
         routeClearBtn: "Clear Route",
@@ -681,7 +712,22 @@ struct AppStrings {
         routeByCaptainBadge: "Road Captain Route",
         routeCaptainOnlyHint: "Only the Road Captain can set the convoy route",
         ttsCaptainRouteSet: { captain, dest in "\(captain) set the convoy route to \(dest)" },
-        ttsCaptainRouteCleared: { captain in "\(captain) cleared the convoy route" }
+        ttsCaptainRouteCleared: { captain in "\(captain) cleared the convoy route" },
+        routeTabSearch: "Search Place",
+        routeTabLink: "Maps Link",
+        routeSearchPlaceholder: "Search cafe, gas station, city...",
+        routeSearching: "Searching places...",
+        routeSearchEmpty: "No matching places found. Try another query.",
+        modeSelectorTitle: "Connection Mode",
+        modeOfflineBtn: "Full Offline",
+        modeHybridBtn: "Hybrid Data",
+        modeOfflineDesc: "100% local Mesh (Wi-Fi / BLE) • Zero mobile data",
+        modeHybridDesc: "Local Mesh primary + E2E STB Relay / MQTT fallback over data",
+        voiceRelayToggleTitle: "Voice via 4G (Test)",
+        voiceRelayToggleSub: "Stream bundled voice over data relay even when peers are nearby",
+        relayStbLabel: "RLY:STB",
+        relayMqttLabel: "RLY:MQTT",
+        relayOffLabel: "RLY:OFF"
     )
 
     static func forLanguage(_ language: AppLanguage) -> AppStrings {

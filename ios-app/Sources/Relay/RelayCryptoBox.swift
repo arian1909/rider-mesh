@@ -13,11 +13,15 @@ enum RelayCryptoBox {
         return Data(SHA256.hash(data: Data(raw.utf8)))
     }
 
-    static func deriveTopic(convoyId: String, pinVerifier: String) -> String {
+    static func deriveRoomHex(convoyId: String, pinVerifier: String) -> String {
         let raw = "RM2-TOPIC|\(convoyId.trimmingCharacters(in: .whitespaces).uppercased())|\(pinVerifier.trimmingCharacters(in: .whitespaces).lowercased())"
         let digest = SHA256.hash(data: Data(raw.utf8))
         let hex = digest.map { String(format: "%02x", $0) }.joined()
-        return "ridermesh/v2/\(hex.prefix(24))"
+        return String(hex.prefix(24))
+    }
+
+    static func deriveTopic(convoyId: String, pinVerifier: String) -> String {
+        "ridermesh/v2/\(deriveRoomHex(convoyId: convoyId, pinVerifier: pinVerifier))"
     }
 
     static func encrypt(plaintext: Data, key32: Data, fixedIv12: Data? = nil) -> Data? {

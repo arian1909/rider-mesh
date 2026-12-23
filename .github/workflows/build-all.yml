@@ -112,3 +112,44 @@ jobs:
         with:
           name: KONVOX-iOS-Unsigned-IPA
           path: ios-app/KONVOX-iOS-Unsigned.ipa
+
+  rust-relay:
+    name: Test & Build Rust Relay (aarch64-musl)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust & aarch64-unknown-linux-musl
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-musl
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            relay-server/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('relay-server/Cargo.toml') }}
+
+      - name: Run Rust Relay Unit & Integration Tests
+        working-directory: relay-server
+        run: cargo test
+
+      - name: Build Static ARM64 musl Binary
+        working-directory: relay-server
+        env:
+          RUSTFLAGS: "-C target-feature=+crt-static"
+        run: |
+          cargo build --release --target aarch64-unknown-linux-musl
+          file target/aarch64-unknown-linux-musl/release/konvox-relay
+          ls -lh target/aarch64-unknown-linux-musl/release/konvox-relay
+
+      - name: Upload konvox-relay Binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: konvox-relay-aarch64-musl
+          path: relay-server/target/aarch64-unknown-linux-musl/release/konvox-relay

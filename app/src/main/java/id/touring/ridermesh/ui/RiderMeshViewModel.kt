@@ -117,6 +117,12 @@ class RiderMeshViewModel(application: Application) : AndroidViewModel(applicatio
     private val _crashDetectionEnabled = MutableStateFlow(prefs.crashDetectionEnabled)
     val crashDetectionEnabled: StateFlow<Boolean> = _crashDetectionEnabled.asStateFlow()
 
+    private val _hybridRelayEnabled = MutableStateFlow(prefs.hybridRelayEnabled)
+    val hybridRelayEnabled: StateFlow<Boolean> = _hybridRelayEnabled.asStateFlow()
+
+    private val _forceVoiceRelay4g = MutableStateFlow(prefs.forceVoiceRelay4g)
+    val forceVoiceRelay4g: StateFlow<Boolean> = _forceVoiceRelay4g.asStateFlow()
+
     private val _hasDismissedOemHint = MutableStateFlow(prefs.hasDismissedOemHint)
     val hasDismissedOemHint: StateFlow<Boolean> = _hasDismissedOemHint.asStateFlow()
 
@@ -487,6 +493,18 @@ class RiderMeshViewModel(application: Application) : AndroidViewModel(applicatio
         MeshIntercomService.updateCrashDetectionEnabled(enabled)
     }
 
+    fun setHybridRelayEnabled(enabled: Boolean) {
+        _hybridRelayEnabled.value = enabled
+        prefs.hybridRelayEnabled = enabled
+        MeshIntercomService.updateHybridRelayEnabled(enabled)
+    }
+
+    fun setForceVoiceRelay4g(enabled: Boolean) {
+        _forceVoiceRelay4g.value = enabled
+        prefs.forceVoiceRelay4g = enabled
+        MeshIntercomService.updateForceVoiceRelay4g(enabled)
+    }
+
     fun dismissOemHint() {
         _hasDismissedOemHint.value = true
         prefs.hasDismissedOemHint = true
@@ -711,6 +729,15 @@ class RiderMeshViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun triggerManualSos() {
         MeshIntercomService.triggerManualSos()
+    }
+
+    fun loadNavigationFromDestination(destLat: Double, destLon: Double, destName: String) {
+        val convoy = sessionState.value.activeConvoy
+        if (convoy != null && !convoy.isCreator) {
+            MeshIntercomService.notifyCaptainOnlyRouteError(_language.value)
+            return
+        }
+        MeshIntercomService.setNavigationFromDestination(destLat, destLon, destName, _language.value)
     }
 
     fun loadNavigationFromMapsLink(rawInput: String) {

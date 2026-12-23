@@ -23,11 +23,14 @@ object RelayCryptoBox {
         return MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
     }
 
-    fun deriveTopic(convoyId: String, pinVerifier: String): String {
+    fun deriveRoomHex(convoyId: String, pinVerifier: String): String {
         val raw = "RM2-TOPIC|${convoyId.trim().uppercase()}|${pinVerifier.trim().lowercase()}"
         val digest = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
-        val hex = digest.joinToString("") { "%02x".format(it) }.take(24)
-        return "ridermesh/v2/$hex"
+        return digest.joinToString("") { "%02x".format(it) }.take(24)
+    }
+
+    fun deriveTopic(convoyId: String, pinVerifier: String): String {
+        return "ridermesh/v2/${deriveRoomHex(convoyId, pinVerifier)}"
     }
 
     fun encrypt(plaintext: ByteArray, key32: ByteArray, fixedIv12: ByteArray? = null): ByteArray {

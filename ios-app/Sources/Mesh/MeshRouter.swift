@@ -167,6 +167,37 @@ final class MeshRouter {
         lock.unlock()
     }
 
+    var allowRelayAudioWhileLocalAlive: Bool = false
+
+    func shouldSendVoiceViaRelay(nowMs: Int64 = OpusCodecEngine.currentTimeMs()) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if allowRelayAudioWhileLocalAlive { return true }
+        if endpointToNodeId.isEmpty { return !knownPeers.isEmpty }
+        return knownPeers.values.contains { rec in
+            let hasDirect = nodeIdToEndpoint[rec.nodeId] != nil
+            let localSilence = rec.lastLocalMeshSeenMs == 0 ? Int64.max : (nowMs - rec.lastLocalMeshSeenMs)
+            return !hasDirect && localSilence > Self.peerOutOfRangeTimeoutMs
+        }
+    }
+
+    func originateBundledAudioFrames(baseSeqNum: Int, opusFrames: [Data]) {
+        guard !opusFrames.isEmpty else { return }
+        lock.lock()
+        let packet = MeshPacket(
+            type: MeshPacket.typeAudioBundle,
+            originNodeId: localNodeId,
+            seqNum: baseSeqNum & 0xFFFF,
+            hopCount: 1,
+            remainingTtl: 1,
+            payload: MeshPacket.encodeAudioBundlePayload(opusFrames)
+        )
+        _ = markSeen(originNodeId: localNodeId, packetType: packet.type, seqNum: packet.seqNum)
+        let encoded = packet.encode()
+        lock.unlock()
+        sendToInternetRelay(encoded)
+    }
+
     func originateAudioFrame(seqNum: Int, opusBytes: Data) {
         lock.lock()
         let targets = Set(endpointToNodeId.keys)
@@ -327,6 +358,12 @@ final class MeshRouter {
         }
 
         let wasOutOfRange = peer.isOutOfRangeNotified
+        let localAliveBefore = (nodeIdToEndpoint[packet.originNodeId] != nil) ||
+            (peer.lastLocalMeshSeenMs > 0 && nowMs - peer.lastLocalMeshSeenMs <= Self.peerOutOfRangeTimeoutMs)
+        if fromRelay && packet.type == MeshPacket.typeAudioBundle && localAliveBefore && !allowRelayAudioWhileLocalAlive {
+            lock.unlock()
+            return
+        }
         var rejoinedPeerCallback: RiderPeer? = nil
         if fromRelay {
             peer.lastInternetRelaySeenMs = nowMs
@@ -356,6 +393,7 @@ final class MeshRouter {
         }
 
         var audioCallbackData: (String, Int, Data)?
+        var bundledAudioCallbacks: [(String, Int, Data)] = []
         var alertCallbackData: (String, String, QuickAlertType)?
         var waypointCallback: ConvoyWaypoint?
         var sosCallback: SosAlertEvent?
@@ -367,6 +405,21 @@ final class MeshRouter {
         case MeshPacket.typeAudioOpus:
             peer.lastAudioPacketMs = nowMs
             audioCallbackData = (packet.originNodeId, packet.seqNum, packet.payload)
+
+        case MeshPacket.typeAudioBundle:
+            if let frames = MeshPacket.decodeAudioBundlePayload(packet.payload) {
+                if !localAliveBefore {
+                    peer.lastAudioPacketMs = nowMs
+                }
+                for (idx, f) in frames.enumerated() {
+                    bundledAudioCallbacks.append((packet.originNodeId, (packet.seqNum + idx) & 0xFFFF, f))
+                }
+            }
+            lock.unlock()
+            for (orig, s, f) in bundledAudioCallbacks {
+                onRemoteAudioFrame(orig, s, f)
+            }
+            return
 
         case MeshPacket.typeHeartbeat:
             if let hb = MeshPacket.decodeHeartbeatPayload(packet.payload) {

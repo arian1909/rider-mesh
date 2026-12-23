@@ -107,6 +107,7 @@ class MainActivity : ComponentActivity() {
                 val discoveredConvoys by viewModel.lobbyDiscoveredConvoys.collectAsState()
                 val lastConvoy by viewModel.lastConvoy.collectAsState()
                 val hasDismissedOemHint by viewModel.hasDismissedOemHint.collectAsState()
+                val hybridRelayEnabled by viewModel.hybridRelayEnabled.collectAsState()
 
                 val tileCacheRevision by viewModel.tileCacheRevision.collectAsState()
                 val isCachingArea by viewModel.isCachingArea.collectAsState()
@@ -177,7 +178,12 @@ class MainActivity : ComponentActivity() {
                                 onToggleVoiceAlerts = { viewModel.setVoiceAlerts(it) },
                                 onToggleTwsMuteButton = { viewModel.setTwsMuteToggle(it) },
                                 onToggleCrashDetection = { viewModel.setCrashDetection(it) },
+                                onSetHybridRelayEnabled = { viewModel.setHybridRelayEnabled(it) },
+                                onToggleForceVoiceRelay4g = { viewModel.setForceVoiceRelay4g(it) },
                                 onLoadNavigationRoute = { viewModel.loadNavigationFromMapsLink(it) },
+                                onSelectSearchDestination = { lat, lon, name ->
+                                    viewModel.loadNavigationFromDestination(lat, lon, name)
+                                },
                                 onClearNavigationRoute = { viewModel.clearNavigationRoute() },
                                 onStopRide = { viewModel.stopActiveRide() }
                             )
@@ -273,9 +279,11 @@ class MainActivity : ComponentActivity() {
                                 micVoiceActive = micVoiceDetected,
                                 discoveredConvoys = discoveredConvoys,
                                 lastConvoy = lastConvoy,
+                                hybridRelayEnabled = hybridRelayEnabled,
                                 hasDismissedOemHint = hasDismissedOemHint,
                                 onSelectLanguage = { viewModel.setLanguage(it) },
                                 onSelectThemeMode = { viewModel.setThemeMode(it) },
+                                onSetHybridRelayEnabled = { viewModel.setHybridRelayEnabled(it) },
                                 onRequestPermissions = {
                                     permissionLauncher.launch(
                                         SystemReadinessManager.requiredRuntimePermissions().toTypedArray()

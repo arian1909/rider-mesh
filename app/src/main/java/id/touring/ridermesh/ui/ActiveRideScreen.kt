@@ -124,7 +124,10 @@ fun ActiveRideScreen(
     onToggleVoiceAlerts: (Boolean) -> Unit,
     onToggleTwsMuteButton: (Boolean) -> Unit,
     onToggleCrashDetection: (Boolean) -> Unit,
+    onSetHybridRelayEnabled: (Boolean) -> Unit = {},
+    onToggleForceVoiceRelay4g: (Boolean) -> Unit = {},
     onLoadNavigationRoute: (String) -> Unit = {},
+    onSelectSearchDestination: (lat: Double, lon: Double, name: String) -> Unit = { _, _, _ -> },
     onClearNavigationRoute: () -> Unit = {},
     onStopRide: () -> Unit
 ) {
@@ -340,6 +343,78 @@ fun ActiveRideScreen(
                                     )
                                 }
                             }
+                        }
+
+                        if (state.hybridRelayEnabled) {
+                            val rlyColor = when (state.relayStatusLabel) {
+                                "RLY:STB" -> p.liveTactical
+                                "RLY:MQTT" -> p.amberTactical
+                                else -> p.textSecondary
+                            }
+                            Surface(
+                                color = p.cardElevated,
+                                shape = RoundedCornerShape(9.dp),
+                                border = BorderStroke(1.dp, rlyColor.copy(alpha = 0.55f))
+                            ) {
+                                Text(
+                                    text = state.relayStatusLabel,
+                                    color = rlyColor,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 10.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // 1-Tap Connectivity Mode Switcher: Full Offline vs Hybrid Data
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(p.cardElevated)
+                            .border(1.dp, p.cardBorder, RoundedCornerShape(11.dp))
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        val offlineSel = !state.hybridRelayEnabled
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (offlineSel) p.accentPrimary else Color.Transparent)
+                                .clickable { onSetHybridRelayEnabled(false) }
+                                .padding(vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = strings.modeOfflineBtn,
+                                color = if (offlineSel) p.heroOnAccent else p.textSecondary,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (state.hybridRelayEnabled) p.accentPrimary else Color.Transparent)
+                                .clickable { onSetHybridRelayEnabled(true) }
+                                .padding(vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = strings.modeHybridBtn,
+                                color = if (state.hybridRelayEnabled) p.heroOnAccent else p.textSecondary,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
                 }
@@ -686,6 +761,7 @@ fun ActiveRideScreen(
                     onSendRiderStatus = onSendRiderStatus,
                     onTriggerManualSos = onTriggerManualSos,
                     onLoadNavigationRoute = onLoadNavigationRoute,
+                    onSelectSearchDestination = onSelectSearchDestination,
                     onClearNavigationRoute = onClearNavigationRoute
                 )
 
@@ -1020,6 +1096,17 @@ fun ActiveRideScreen(
                                 }
                                 Spacer(Modifier.width(8.dp))
                                 Switch(checked = state.crashDetectionEnabled, onCheckedChange = onToggleCrashDetection)
+                            }
+
+                            if (state.hybridRelayEnabled) {
+                                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(strings.voiceRelayToggleTitle, color = p.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                        Text(strings.voiceRelayToggleSub, color = p.textSecondary, fontSize = 11.sp)
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    Switch(checked = state.forceVoiceRelay4g, onCheckedChange = onToggleForceVoiceRelay4g)
+                                }
                             }
                         }
                     }

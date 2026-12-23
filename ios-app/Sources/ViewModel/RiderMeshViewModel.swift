@@ -47,8 +47,11 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
     @Published var voiceAlertsEnabled: Bool
     @Published var twsButtonMuteEnabled: Bool
     @Published var crashDetectionEnabled: Bool
+    @Published var hybridRelayEnabled: Bool
+    @Published var forceVoiceRelay4g: Bool
     @Published var latestQuickAlert: IncomingQuickAlert?
     @Published var isRelayConnected: Bool = false
+    @Published var relayStatusLabel: String = "RLY:OFF"
     @Published var localGpsFix: LocalGpsFix? = nil
     @Published var waypoints: [ConvoyWaypoint] = []
     @Published var activeSosAlert: SosAlertEvent? = nil
@@ -70,7 +73,11 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
     private var meshRouter: MeshRouter!
     private var multipeerTransport: MultipeerMeshTransport!
     private var bleBridge: BleL2capBridge!
+    private var wssRelay: KonvoxWssRelayTransport!
     private var mqttRelay: EncryptedMqttRelayTransport!
+    private let voiceBundleLock = NSLock()
+    private var pendingRelayVoiceFrames: [Data] = []
+    private var pendingRelayVoiceBaseSeq: Int = 0
     private var locationEngine: ConvoyLocationEngine!
     private var hazardEngine: HazardProximityEngine!
     private var crashMonitor: CrashDetectionMonitor!
@@ -126,6 +133,8 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
         self.voiceAlertsEnabled = UserDefaults.standard.object(forKey: "rm_voice_alerts") as? Bool ?? true
         self.twsButtonMuteEnabled = UserDefaults.standard.object(forKey: "rm_tws_mute") as? Bool ?? true
         self.crashDetectionEnabled = UserDefaults.standard.object(forKey: "rm_crash_det") as? Bool ?? true
+        self.hybridRelayEnabled = UserDefaults.standard.object(forKey: "rm_hybrid_relay") as? Bool ?? true
+        self.forceVoiceRelay4g = UserDefaults.standard.object(forKey: "rm_force_voice_4g") as? Bool ?? false
         self.hasCompletedRegistration = UserDefaults.standard.bool(forKey: "rm_has_reg")
         self.isGuestMode = UserDefaults.standard.bool(forKey: "rm_guest_mode")
 
@@ -159,7 +168,28 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
 
     private func setupEngines() {
         audioController = FullDuplexAudioController(initialLanguage: language) { [weak self] seq, opusData in
-            self?.meshRouter.originateAudioFrame(seqNum: seq, opusBytes: opusData)
+            guard let self else { return }
+            self.meshRouter.originateAudioFrame(seqNum: seq, opusBytes: opusData)
+            if self.hybridRelayEnabled && self.wssRelay.isRelayConnected && self.meshRouter.shouldSendVoiceViaRelay() {
+                var batchToSend: (Int, [Data])? = nil
+                self.voiceBundleLock.lock()
+                if self.pendingRelayVoiceFrames.isEmpty {
+                    self.pendingRelayVoiceBaseSeq = seq
+                }
+                self.pendingRelayVoiceFrames.append(opusData)
+                if self.pendingRelayVoiceFrames.count >= 2 {
+                    batchToSend = (self.pendingRelayVoiceBaseSeq, self.pendingRelayVoiceFrames)
+                    self.pendingRelayVoiceFrames.removeAll()
+                }
+                self.voiceBundleLock.unlock()
+                if let batch = batchToSend {
+                    self.meshRouter.originateBundledAudioFrames(baseSeqNum: batch.0, opusFrames: batch.1)
+                }
+            } else {
+                self.voiceBundleLock.lock()
+                self.pendingRelayVoiceFrames.removeAll()
+                self.voiceBundleLock.unlock()
+            }
         }
         audioController.setVoiceAlertsEnabled(voiceAlertsEnabled)
         audioController.setTwsButtonMuteEnabled(twsButtonMuteEnabled)
@@ -169,8 +199,13 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
 
         hazardEngine = HazardProximityEngine(localNodeId: localNodeId)
 
-        mqttRelay = EncryptedMqttRelayTransport(localNodeId: localNodeId) { [weak self] rawBytes in
+        wssRelay = KonvoxWssRelayTransport { [weak self] rawBytes in
             self?.meshRouter.onPacketReceived(fromEndpointId: MeshRouter.internetRelayEndpointId, rawBytes: rawBytes)
+        }
+
+        mqttRelay = EncryptedMqttRelayTransport(localNodeId: localNodeId) { [weak self] rawBytes in
+            guard let self, self.hybridRelayEnabled, !self.wssRelay.isRelayConnected else { return }
+            self.meshRouter.onPacketReceived(fromEndpointId: MeshRouter.internetRelayEndpointId, rawBytes: rawBytes)
         }
 
         meshRouter = MeshRouter(
@@ -223,7 +258,15 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
                 self.audioController.announceRiderCue(s.ttsRejoined(peer.displayName), risingTone: true)
             },
             sendToInternetRelay: { [weak self] data in
-                self?.mqttRelay.sendPacketBytes(data)
+                guard let self, self.hybridRelayEnabled else { return }
+                if self.wssRelay.isRelayConnected {
+                    self.wssRelay.sendPacketBytes(data)
+                } else {
+                    let isBundle = data.count >= MeshPacket.headerBytes && data[2] == MeshPacket.typeAudioBundle
+                    if !isBundle {
+                        self.mqttRelay.sendPacketBytes(data)
+                    }
+                }
             },
             onWaypointReceived: { [weak self] wp in
                 guard let self else { return }
@@ -437,15 +480,31 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
         audioController.$activeGear.receive(on: DispatchQueue.main).assign(to: &$audioGear)
         audioController.$localMicLevel.receive(on: DispatchQueue.main).assign(to: &$localMicLevel)
         audioController.$isTransmittingVoice.receive(on: DispatchQueue.main).assign(to: &$isTransmittingVoice)
+        meshRouter.allowRelayAudioWhileLocalAlive = forceVoiceRelay4g
+        wssRelay.$isRelayConnected
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] wssUp in
+                guard let self else { return }
+                self.updateRelayStateSnapshot()
+                if wssUp {
+                    self.sendImmediateHeartbeat()
+                    self.broadcastCaptainRouteIfNeeded()
+                    if let fix = self.localGpsFix {
+                        self.meshRouter.originateGpsFix(fix)
+                    }
+                }
+            }
+            .store(in: &cancellables)
         mqttRelay.$isRelayConnected
             .receive(on: DispatchQueue.main)
             .sink { [weak self] connected in
-                self?.isRelayConnected = connected
-                if connected {
-                    self?.sendImmediateHeartbeat()
-                    self?.broadcastCaptainRouteIfNeeded()
-                    if let fix = self?.localGpsFix {
-                        self?.meshRouter.originateGpsFix(fix)
+                guard let self else { return }
+                self.updateRelayStateSnapshot()
+                if connected && !self.wssRelay.isRelayConnected {
+                    self.sendImmediateHeartbeat()
+                    self.broadcastCaptainRouteIfNeeded()
+                    if let fix = self.localGpsFix {
+                        self.meshRouter.originateGpsFix(fix)
                     }
                 }
             }
@@ -793,6 +852,52 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
         crashMonitor.isEnabled = enabled
     }
 
+    func setHybridRelayEnabled(_ enabled: Bool) {
+        hybridRelayEnabled = enabled
+        defaults.set(enabled, forKey: "rm_hybrid_relay")
+        voiceBundleLock.lock()
+        pendingRelayVoiceFrames.removeAll()
+        voiceBundleLock.unlock()
+        if isRideActive, let convoy = activeConvoy {
+            if enabled {
+                wssRelay.startRelay(convoyId: convoy.convoyId, pinVerifier: convoy.pinVerifier)
+                mqttRelay.startRelay(convoyId: convoy.convoyId, pinVerifier: convoy.pinVerifier)
+            } else {
+                wssRelay.stopRelay()
+                mqttRelay.stopRelay()
+            }
+        }
+        updateRelayStateSnapshot()
+        if isRideActive {
+            appendEventLog(enabled ? "[MODE] Hybrid Data ON" : "[MODE] Full Offline Mesh")
+        }
+    }
+
+    func setForceVoiceRelay4g(_ enabled: Bool) {
+        forceVoiceRelay4g = enabled
+        defaults.set(enabled, forKey: "rm_force_voice_4g")
+        meshRouter.allowRelayAudioWhileLocalAlive = enabled
+        voiceBundleLock.lock()
+        pendingRelayVoiceFrames.removeAll()
+        voiceBundleLock.unlock()
+    }
+
+    private func updateRelayStateSnapshot() {
+        if !hybridRelayEnabled {
+            isRelayConnected = false
+            relayStatusLabel = "RLY:OFF"
+        } else if wssRelay.isRelayConnected {
+            isRelayConnected = true
+            relayStatusLabel = "RLY:STB"
+        } else if mqttRelay.isRelayConnected {
+            isRelayConnected = true
+            relayStatusLabel = "RLY:MQTT"
+        } else {
+            isRelayConnected = false
+            relayStatusLabel = "RLY:OFF"
+        }
+    }
+
     func toggleLobbyMicTest() {
         if isMicTesting {
             stopLobbyMicTest()
@@ -873,7 +978,13 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
         audioController.startFullDuplexSession()
         multipeerTransport.startConvoyMesh(config: config, riderName: riderName)
         bleBridge.startConvoyBridge(config: config, riderName: riderName)
-        mqttRelay.startRelay(convoyId: config.convoyId, pinVerifier: config.pinVerifier)
+        if hybridRelayEnabled {
+            wssRelay.startRelay(convoyId: config.convoyId, pinVerifier: config.pinVerifier)
+            mqttRelay.startRelay(convoyId: config.convoyId, pinVerifier: config.pinVerifier)
+        } else {
+            wssRelay.stopRelay()
+            mqttRelay.stopRelay()
+        }
         locationEngine.start()
         crashMonitor.start()
 
@@ -897,7 +1008,11 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
         heartbeatTimer = nil
         crashMonitor.stop()
         locationEngine.stop()
+        wssRelay.stopRelay()
         mqttRelay.stopRelay()
+        voiceBundleLock.lock()
+        pendingRelayVoiceFrames.removeAll()
+        voiceBundleLock.unlock()
         bleBridge.stopConvoyBridge()
         multipeerTransport.stopConvoyMesh()
         meshRouter.clearAll()
@@ -1063,6 +1178,56 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
     func dismissAlertBanner() { latestQuickAlert = nil }
     func dismissSosBanner() { activeSosAlert = nil }
     func dismissStatusBanner() { latestStatusBanner = nil }
+
+    func searchNavigationPlaces(query: String, completion: @escaping ([PlaceSearchResult]) -> Void) {
+        let origin = localGpsFix.map { NavGeoPoint(latitude: $0.latitude, longitude: $0.longitude) }
+        routeEngine.searchPlaces(query: query, origin: origin) { results in
+            DispatchQueue.main.async {
+                completion(results)
+            }
+        }
+    }
+
+    func loadNavigationFromDestination(destLat: Double, destLon: Double, destName: String) {
+        if let convoy = activeConvoy, !convoy.isCreator {
+            navRouteError = strings.routeCaptainOnlyHint
+            return
+        }
+        isResolvingNavRoute = true
+        navRouteError = nil
+        let origin = localGpsFix
+        let lang = language
+        routeEngine.buildRouteFromDestination(
+            destLat: destLat,
+            destLon: destLon,
+            destName: destName,
+            waypoints: [],
+            sourceUrl: "",
+            originLat: origin?.latitude,
+            originLon: origin?.longitude,
+            language: lang
+        ) { [weak self] route in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                let rev = max(UInt32(Date().timeIntervalSince1970), self.captainRouteRevCounter &+ 1)
+                self.captainRouteRevCounter = rev
+                self.activeCaptainRouteSync = MeshPacket.DecodedRouteSync(
+                    action: MeshPacket.routeActionSet,
+                    routeRevision: rev,
+                    destLat: route.destination.latitude,
+                    destLon: route.destination.longitude,
+                    destName: route.destinationName,
+                    waypoints: [],
+                    sourceUrl: ""
+                )
+                self.activeNavRoute = route
+                self.isResolvingNavRoute = false
+                self.navRouteError = nil
+                self.broadcastCaptainRouteIfNeeded()
+                self.appendEventLog("[NAV] Route -> \(route.destinationName)")
+            }
+        }
+    }
 
     func loadNavigationFromMapsLink(_ rawInput: String) {
         if let convoy = activeConvoy, !convoy.isCreator {

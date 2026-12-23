@@ -14,6 +14,7 @@ import id.touring.ridermesh.model.WaypointCategory
 import id.touring.ridermesh.navigation.GeoMath
 import id.touring.ridermesh.relay.MqttWireCodec
 import id.touring.ridermesh.relay.RelayCryptoBox
+import id.touring.ridermesh.relay.WsFrameCodec
 import id.touring.ridermesh.safety.CrashDetectorStateMachine
 import id.touring.ridermesh.safety.HazardProximityEngine
 import org.junit.Assert.assertArrayEquals
@@ -220,5 +221,32 @@ class Phase1KonvoxV2Test {
         )!!
         assertFalse(callbackErr.lowercase().contains("supabase"))
         assertFalse(callbackErr.lowercase().contains("gotrue"))
+    }
+
+    @Test
+    fun wsFrameCodecAndRoomHexConformToRfc6455() {
+        // RFC 6455 Section 1.3 test vector
+        assertEquals(
+            "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=",
+            WsFrameCodec.computeAcceptKey("dGhlIHNhbXBsZSBub25jZQ==")
+        )
+        val roomHex = RelayCryptoBox.deriveRoomHex("K8P2", "deadbeef")
+        assertEquals(24, roomHex.length)
+        assertEquals("ridermesh/v2/$roomHex", RelayCryptoBox.deriveTopic("K8P2", "deadbeef"))
+
+        // Encode masked client binary frame (126-byte extended payload) & decode via ServerFrameDecoder split into chunks
+        val payload = ByteArray(200) { (it * 7).toByte() }
+        val encoded = WsFrameCodec.encodeClientFrame(
+            opcode = WsFrameCodec.OPCODE_BINARY,
+            payload = payload,
+            maskKey4 = byteArrayOf(0x11, 0x22, 0x33, 0x44)
+        )
+        val received = mutableListOf<Pair<Int, ByteArray>>()
+        val decoder = WsFrameCodec.ServerFrameDecoder { op, bytes -> received += op to bytes }
+        decoder.feed(encoded.copyOfRange(0, 5))
+        decoder.feed(encoded.copyOfRange(5, encoded.size))
+        assertEquals(1, received.size)
+        assertEquals(WsFrameCodec.OPCODE_BINARY, received[0].first)
+        assertTrue(payload.contentEquals(received[0].second))
     }
 }

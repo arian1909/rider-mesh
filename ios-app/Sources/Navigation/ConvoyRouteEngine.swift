@@ -52,6 +52,14 @@ struct NavProgressUpdate {
     let needsReroute: Bool
 }
 
+struct PlaceSearchResult: Identifiable, Equatable {
+    var id: String { "\(name)|\(Int(point.latitude * 10000))|\(Int(point.longitude * 10000))" }
+    let name: String
+    let subtitle: String
+    let point: NavGeoPoint
+    let distanceMeters: Double?
+}
+
 enum ConvoyRouteParser {
     static func extractFirstUrl(from rawText: String) -> String? {
         guard let regex = try? NSRegularExpression(pattern: #"https?://[^\s<>\"']+"#, options: [.caseInsensitive]) else {
@@ -277,6 +285,70 @@ enum ConvoyRouteParser {
             arrived: false,
             sourceUrl: sourceUrl
         )
+    }
+
+    static func parsePhotonSearchJson(_ data: Data, origin: NavGeoPoint? = nil) -> [PlaceSearchResult] {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let features = root["features"] as? [[String: Any]] else {
+            return []
+        }
+        var results: [PlaceSearchResult] = []
+        var seen = Set<String>()
+        for feat in features {
+            guard let geom = feat["geometry"] as? [String: Any],
+                  let coords = geom["coordinates"] as? [Any],
+                  coords.count >= 2,
+                  let lon = (coords[0] as? NSNumber)?.doubleValue,
+                  let lat = (coords[1] as? NSNumber)?.doubleValue,
+                  isValidCoord(lat: lat, lon: lon) else { continue }
+            let props = feat["properties"] as? [String: Any] ?? [:]
+            let rawName = (props["name"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let street = (props["street"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let city = ((props["city"] as? String) ?? (props["county"] as? String) ?? (props["district"] as? String) ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let state = (props["state"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let country = (props["country"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+
+            let name: String = !rawName.isEmpty ? rawName : (!street.isEmpty ? street : (!city.isEmpty ? city : String(format: "%.4f, %.4f", lat, lon)))
+            var subParts: [String] = []
+            for candidate in [street, city, state, country] {
+                if !candidate.isEmpty && candidate.lowercased() != name.lowercased() && !subParts.contains(candidate) {
+                    subParts.append(candidate)
+                }
+            }
+            let key = "\(name.lowercased())|\(Int(lat * 1000))|\(Int(lon * 1000))"
+            guard seen.insert(key).inserted else { continue }
+            let pt = NavGeoPoint(latitude: lat, longitude: lon)
+            let dist = origin.map { GeoMath.haversineMeters(lat1: $0.latitude, lon1: $0.longitude, lat2: lat, lon2: lon) }
+            results.append(PlaceSearchResult(name: name, subtitle: subParts.prefix(3).joined(separator: ", "), point: pt, distanceMeters: dist))
+            if results.count >= 6 { break }
+        }
+        return results
+    }
+
+    static func parseNominatimSearchListJson(_ data: Data, origin: NavGeoPoint? = nil) -> [PlaceSearchResult] {
+        guard let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+            return []
+        }
+        var results: [PlaceSearchResult] = []
+        var seen = Set<String>()
+        for obj in arr {
+            let lat = (obj["lat"] as? String).flatMap(Double.init) ?? (obj["lat"] as? NSNumber)?.doubleValue
+            let lon = (obj["lon"] as? String).flatMap(Double.init) ?? (obj["lon"] as? NSNumber)?.doubleValue
+            guard let lat, let lon, isValidCoord(lat: lat, lon: lon) else { continue }
+            let display = obj["display_name"] as? String ?? ""
+            let parts = display.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+            let rawName = (obj["name"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let name = !rawName.isEmpty ? rawName : (parts.first ?? String(format: "%.4f, %.4f", lat, lon))
+            let subtitle = parts.filter { $0.lowercased() != name.lowercased() }.prefix(3).joined(separator: ", ")
+            let key = "\(name.lowercased())|\(Int(lat * 1000))|\(Int(lon * 1000))"
+            guard seen.insert(key).inserted else { continue }
+            let pt = NavGeoPoint(latitude: lat, longitude: lon)
+            let dist = origin.map { GeoMath.haversineMeters(lat1: $0.latitude, lon1: $0.longitude, lat2: lat, lon2: lon) }
+            results.append(PlaceSearchResult(name: name, subtitle: subtitle, point: pt, distanceMeters: dist))
+            if results.count >= 6 { break }
+        }
+        return results
     }
 
     static func formatManeuverInstruction(
@@ -752,6 +824,57 @@ final class ConvoyRouteEngine {
             }
         }
         return current
+    }
+
+    func searchPlaces(query: String, origin: NavGeoPoint?, completion: @escaping ([PlaceSearchResult]) -> Void) {
+        let clean = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard clean.count >= 2 else {
+            completion([])
+            return
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let photon = self.searchPhotonSync(clean, origin: origin)
+            if !photon.isEmpty {
+                completion(photon)
+                return
+            }
+            completion(self.searchNominatimListSync(clean, origin: origin))
+        }
+    }
+
+    private func searchPhotonSync(_ query: String, origin: NavGeoPoint?) -> [PlaceSearchResult] {
+        guard let enc = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) else { return [] }
+        let bias = origin.map { "&lat=\($0.latitude)&lon=\($0.longitude)" } ?? ""
+        guard let url = URL(string: "https://photon.komoot.io/api/?q=\(enc)&limit=6\(bias)") else { return [] }
+        var req = URLRequest(url: url, timeoutInterval: 5)
+        req.setValue("KONVOX-Touring-iOS/2.0 (offline-mesh)", forHTTPHeaderField: "User-Agent")
+        let sem = DispatchSemaphore(value: 0)
+        var resData: Data? = nil
+        URLSession.shared.dataTask(with: req) { data, resp, _ in
+            if (resp as? HTTPURLResponse)?.statusCode == 200 { resData = data }
+            sem.signal()
+        }.resume()
+        _ = sem.wait(timeout: .now() + 5.5)
+        guard let data = resData else { return [] }
+        return ConvoyRouteParser.parsePhotonSearchJson(data, origin: origin)
+    }
+
+    private func searchNominatimListSync(_ query: String, origin: NavGeoPoint?) -> [PlaceSearchResult] {
+        guard let enc = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let url = URL(string: "https://nominatim.openstreetmap.org/search?q=\(enc)&format=json&limit=6&countrycodes=id") else {
+            return []
+        }
+        var req = URLRequest(url: url, timeoutInterval: 6)
+        req.setValue("KONVOX-Touring-iOS/2.0 (offline-mesh)", forHTTPHeaderField: "User-Agent")
+        let sem = DispatchSemaphore(value: 0)
+        var resData: Data? = nil
+        URLSession.shared.dataTask(with: req) { data, resp, _ in
+            if (resp as? HTTPURLResponse)?.statusCode == 200 { resData = data }
+            sem.signal()
+        }.resume()
+        _ = sem.wait(timeout: .now() + 6.5)
+        guard let data = resData else { return [] }
+        return ConvoyRouteParser.parseNominatimSearchListJson(data, origin: origin)
     }
 
     private func geocodeNominatimSync(_ query: String) -> (NavGeoPoint, String)? {

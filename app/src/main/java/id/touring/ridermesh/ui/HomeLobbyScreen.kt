@@ -122,9 +122,11 @@ fun HomeLobbyScreen(
     micVoiceActive: Boolean,
     discoveredConvoys: List<DiscoveredConvoy>,
     lastConvoy: ConvoyConfig?,
+    hybridRelayEnabled: Boolean = true,
     hasDismissedOemHint: Boolean,
     onSelectLanguage: (AppLanguage) -> Unit,
     onSelectThemeMode: (AppThemeMode) -> Unit,
+    onSetHybridRelayEnabled: (Boolean) -> Unit = {},
     onRequestPermissions: () -> Unit,
     onEnableWifi: () -> Unit,
     onEnableBluetooth: () -> Unit,
@@ -264,6 +266,90 @@ fun HomeLobbyScreen(
                 onOpenOemSettings = onOpenOemSettings,
                 onDismissOemHint = onDismissOemHint
             )
+
+            // 3b. Connection Mode Switcher: Full Offline vs Hybrid Data
+            Card(
+                colors = CardDefaults.cardColors(containerColor = p.cardSurface),
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(1.dp, p.cardBorder)
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = strings.modeSelectorTitle,
+                            color = p.textSecondary,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.5.sp
+                        )
+                        Text(
+                            text = if (hybridRelayEnabled) strings.modeHybridBtn else strings.modeOfflineBtn,
+                            color = if (hybridRelayEnabled) p.liveTactical else p.accentSilver,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 10.5.sp
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(p.cardElevated)
+                            .border(1.dp, p.cardBorder, RoundedCornerShape(12.dp))
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        val offlineSel = !hybridRelayEnabled
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(if (offlineSel) p.accentPrimary else Color.Transparent)
+                                .clickable { onSetHybridRelayEnabled(false) }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = strings.modeOfflineBtn,
+                                color = if (offlineSel) p.heroOnAccent else p.textSecondary,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(if (hybridRelayEnabled) p.accentPrimary else Color.Transparent)
+                                .clickable { onSetHybridRelayEnabled(true) }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = strings.modeHybridBtn,
+                                color = if (hybridRelayEnabled) p.heroOnAccent else p.textSecondary,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                    Text(
+                        text = if (hybridRelayEnabled) strings.modeHybridDesc else strings.modeOfflineDesc,
+                        color = p.textSecondary,
+                        fontSize = 10.5.sp,
+                        lineHeight = 14.sp
+                    )
+                }
+            }
 
             // 4. Macho Silverstone Hero CTA: START TOURING CONVOY
             HeroCreateConvoyCard(

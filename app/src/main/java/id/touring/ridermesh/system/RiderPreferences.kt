@@ -92,6 +92,18 @@ class RiderPreferences(context: Context) {
             prefs.edit().putBoolean("crash_detection_enabled", value).apply()
         }
 
+    var hybridRelayEnabled: Boolean
+        get() = prefs.getBoolean("hybrid_relay_enabled", true)
+        set(value) {
+            prefs.edit().putBoolean("hybrid_relay_enabled", value).apply()
+        }
+
+    var forceVoiceRelay4g: Boolean
+        get() = prefs.getBoolean("force_voice_relay_4g", false)
+        set(value) {
+            prefs.edit().putBoolean("force_voice_relay_4g", value).apply()
+        }
+
     var hasDismissedOemHint: Boolean
         get() = prefs.getBoolean("dismissed_oem_hint", false)
         set(value) {

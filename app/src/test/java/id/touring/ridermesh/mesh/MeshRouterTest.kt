@@ -282,4 +282,63 @@ class MeshRouterTest {
         assertEquals("Puncak Pass", memberReceived[0].destName)
         assertEquals(1797032100L, memberReceived[0].routeRevision)
     }
+
+    @Test
+    fun bundledRelayAudioEnforcesAntiEchoAndDeliversWhenRelayOnlyOrForced() {
+        val frames = listOf(byteArrayOf(1, 2, 3, 4), byteArrayOf(5, 6, 7))
+        val encodedPayload = MeshPacket.encodeAudioBundlePayload(frames)
+        val decodedPayload = requireNotNull(MeshPacket.decodeAudioBundlePayload(encodedPayload))
+        assertEquals(2, decodedPayload.size)
+        assertEquals(4, decodedPayload[0].size)
+        assertEquals(3, decodedPayload[1].size)
+
+        val deliveredAudio = mutableListOf<Pair<Int, ByteArray>>()
+        val router = MeshRouter(
+            rawLocalNodeId = "1111aaaa",
+            sendToDirectEndpoints = { _, _ -> },
+            onRemoteAudioFrame = { _, seq, opus -> deliveredAudio += seq to opus }
+        )
+
+        // Peer is locally alive -> relay audio bundle MUST be dropped (anti-echo)!
+        router.onDirectEndpointConnected("wfd:peer", "2222bbbb", "Budi", 1_000L)
+        val bundle1 = MeshPacket(
+            type = MeshPacket.TYPE_AUDIO_BUNDLE,
+            originNodeId = "2222bbbb",
+            seqNum = 100,
+            hopCount = 1,
+            remainingTtl = 1,
+            payload = encodedPayload
+        ).encode()
+        router.onPacketReceived(MeshRouter.INTERNET_RELAY_ENDPOINT_ID, bundle1, 2_000L)
+        assertEquals(0, deliveredAudio.size)
+
+        // When manual test toggle allowRelayAudioWhileLocalAlive=true -> accepted even while local alive!
+        router.allowRelayAudioWhileLocalAlive = true
+        val bundle2 = MeshPacket(
+            type = MeshPacket.TYPE_AUDIO_BUNDLE,
+            originNodeId = "2222bbbb",
+            seqNum = 102,
+            hopCount = 1,
+            remainingTtl = 1,
+            payload = encodedPayload
+        ).encode()
+        router.onPacketReceived(MeshRouter.INTERNET_RELAY_ENDPOINT_ID, bundle2, 3_000L)
+        assertEquals(2, deliveredAudio.size)
+        assertEquals(102, deliveredAudio[0].first)
+        assertEquals(103, deliveredAudio[1].first)
+
+        // When peer drops out of local range (>7.5s silence), relay audio works even with toggle OFF!
+        router.allowRelayAudioWhileLocalAlive = false
+        router.onDirectEndpointDisconnected("wfd:peer")
+        val bundle3 = MeshPacket(
+            type = MeshPacket.TYPE_AUDIO_BUNDLE,
+            originNodeId = "2222bbbb",
+            seqNum = 104,
+            hopCount = 1,
+            remainingTtl = 1,
+            payload = encodedPayload
+        ).encode()
+        router.onPacketReceived(MeshRouter.INTERNET_RELAY_ENDPOINT_ID, bundle3, 12_000L)
+        assertEquals(4, deliveredAudio.size)
+    }
 }

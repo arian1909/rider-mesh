@@ -108,4 +108,61 @@ class ConvoyRouteEngineTest {
         assertTrue(route.steps[1].instructionId.contains("Belok kiri"))
         assertTrue(route.steps[1].instructionEn.contains("Turn left"))
     }
+
+    @Test
+    fun parsesPhotonSearchAndNominatimListWithDistances() {
+        val origin = NavGeoPoint(-6.9175, 107.6191)
+        val photonJson = """
+            {
+              "features": [
+                {
+                  "geometry": { "coordinates": [107.6098, -6.7596] },
+                  "properties": {
+                    "name": "Tangkuban Perahu",
+                    "street": "Jl. Raya Tangkuban Perahu",
+                    "city": "Lembang",
+                    "state": "Jawa Barat",
+                    "country": "Indonesia"
+                  }
+                },
+                {
+                  "geometry": { "coordinates": [107.6098, -6.7596] },
+                  "properties": {
+                    "name": "Tangkuban Perahu",
+                    "city": "Lembang"
+                  }
+                },
+                {
+                  "geometry": { "coordinates": [107.6191, -6.9175] },
+                  "properties": {
+                    "name": "Alun-Alun Bandung",
+                    "city": "Bandung",
+                    "state": "Jawa Barat"
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val photonResults = ConvoyRouteParser.parsePhotonSearchJson(photonJson, origin)
+        assertEquals(2, photonResults.size) // deduplicated!
+        assertEquals("Tangkuban Perahu", photonResults[0].name)
+        assertTrue(photonResults[0].subtitle.contains("Lembang"))
+        assertTrue((photonResults[0].distanceMeters ?: 0.0) > 15_000.0)
+
+        val nominatimJson = """
+            [
+              {
+                "lat": "-6.7024",
+                "lon": "106.9942",
+                "name": "Puncak Pass",
+                "display_name": "Puncak Pass, Cianjur, Jawa Barat, Indonesia"
+              }
+            ]
+        """.trimIndent()
+        val nomResults = ConvoyRouteParser.parseNominatimSearchListJson(nominatimJson, origin)
+        assertEquals(1, nomResults.size)
+        assertEquals("Puncak Pass", nomResults[0].name)
+        assertTrue(nomResults[0].subtitle.contains("Cianjur"))
+    }
 }

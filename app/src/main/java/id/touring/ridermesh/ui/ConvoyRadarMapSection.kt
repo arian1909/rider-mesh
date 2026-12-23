@@ -69,8 +69,12 @@ import id.touring.ridermesh.model.SosAlertEvent
 import id.touring.ridermesh.model.SosStateType
 import id.touring.ridermesh.model.WaypointCategory
 import id.touring.ridermesh.navigation.ActiveNavRouteState
+import id.touring.ridermesh.navigation.ConvoyRouteEngine
 import id.touring.ridermesh.navigation.GeoMath
 import id.touring.ridermesh.navigation.MapTileCacheManager
+import id.touring.ridermesh.navigation.NavGeoPoint
+import id.touring.ridermesh.navigation.PlaceSearchResult
+import kotlinx.coroutines.delay
 import id.touring.ridermesh.ui.i18n.AppStrings
 import id.touring.ridermesh.ui.icons.KonvoxIconKind
 import id.touring.ridermesh.ui.icons.KonvoxVectorIcon
@@ -131,6 +135,7 @@ fun ConvoyRadarMapSection(
     onSendRiderStatus: (RiderStatusType) -> Unit,
     onTriggerManualSos: () -> Unit,
     onLoadNavigationRoute: (String) -> Unit = {},
+    onSelectSearchDestination: (lat: Double, lon: Double, name: String) -> Unit = { _, _, _ -> },
     onClearNavigationRoute: () -> Unit = {}
 ) {
     val p = LocalRiderPalette.current
@@ -146,7 +151,31 @@ fun ConvoyRadarMapSection(
     var manualLat by remember { mutableDoubleStateOf(localFix?.latitude ?: -6.2088) }
     var manualLon by remember { mutableDoubleStateOf(localFix?.longitude ?: 106.8456) }
     var showRouteDialog by remember { mutableStateOf(false) }
+    var routeDialogTab by remember(showRouteDialog) { mutableIntStateOf(0) } // 0 = Search Place, 1 = Maps Link
     var routeInputDraft by remember(showRouteDialog) { mutableStateOf(activeNavRoute?.sourceUrl ?: "") }
+    var placeSearchQuery by remember(showRouteDialog) { mutableStateOf("") }
+    var placeSearchResults by remember(showRouteDialog) { mutableStateOf<List<PlaceSearchResult>>(emptyList()) }
+    var isSearchingPlaces by remember(showRouteDialog) { mutableStateOf(false) }
+    var placeSearchAttempted by remember(showRouteDialog) { mutableStateOf(false) }
+    val placeSearchEngine = remember { ConvoyRouteEngine() }
+
+    LaunchedEffect(showRouteDialog, routeDialogTab, placeSearchQuery) {
+        if (!showRouteDialog || routeDialogTab != 0) return@LaunchedEffect
+        val q = placeSearchQuery.trim()
+        if (q.length < 2) {
+            placeSearchResults = emptyList()
+            isSearchingPlaces = false
+            placeSearchAttempted = false
+            return@LaunchedEffect
+        }
+        isSearchingPlaces = true
+        delay(450L)
+        val origin = localFix?.let { NavGeoPoint(it.latitude, it.longitude) }
+        val found = placeSearchEngine.searchPlaces(q, origin)
+        placeSearchResults = found
+        isSearchingPlaces = false
+        placeSearchAttempted = true
+    }
 
     LaunchedEffect(activeNavRoute?.destination?.latitude, activeNavRoute?.destination?.longitude) {
         if (activeNavRoute != null) {
@@ -623,30 +652,118 @@ fun ConvoyRadarMapSection(
                 },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            text = strings.routeDialogHint,
-                            color = p.textSecondary,
-                            fontSize = 12.sp
-                        )
-                        OutlinedTextField(
-                            value = routeInputDraft,
-                            onValueChange = { routeInputDraft = it },
-                            placeholder = { Text("https://maps.app.goo.gl/...", fontSize = 12.sp) },
-                            singleLine = false,
-                            maxLines = 3,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = {
-                                    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                    val clip = cm?.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty()
-                                    if (clip.isNotBlank()) routeInputDraft = clip
-                                },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Text(strings.routePasteBtn, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                        // 2-Tab Selector: Search Place | Maps Link
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(p.cardElevated)
+                                .padding(3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            listOf(strings.routeTabSearch, strings.routeTabLink).forEachIndexed { idx, label ->
+                                val selected = routeDialogTab == idx
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (selected) p.accentPrimary else Color.Transparent)
+                                        .clickable { routeDialogTab = idx }
+                                        .padding(vertical = 7.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = label,
+                                        color = if (selected) p.heroOnAccent else p.textSecondary,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.5.sp,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+
+                        if (routeDialogTab == 0) {
+                            OutlinedTextField(
+                                value = placeSearchQuery,
+                                onValueChange = { placeSearchQuery = it },
+                                placeholder = { Text(strings.routeSearchPlaceholder, fontSize = 12.sp) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            if (isSearchingPlaces) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.padding(vertical = 4.dp)
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
+                                        color = p.accentSilver
+                                    )
+                                    Text(strings.routeSearching, color = p.textSecondary, fontSize = 12.sp)
+                                }
+                            } else if (placeSearchResults.isNotEmpty()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    placeSearchResults.forEach { place ->
+                                        Surface(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable {
+                                                    onSelectSearchDestination(
+                                                        place.point.latitude,
+                                                        place.point.longitude,
+                                                        place.name
+                                                    )
+                                                    showRouteDialog = false
+                                                },
+                                            color = p.cardElevated,
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(1.dp, p.cardBorder)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = place.name,
+                                                        color = p.textPrimary,
+                                                        fontSize = 12.5.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    if (place.subtitle.isNotBlank()) {
+                                                        Text(
+                                                            text = place.subtitle,
+                                                            color = p.textSecondary,
+                                                            fontSize = 10.5.sp,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                }
+                                                place.distanceMeters?.let { dist ->
+                                                    Text(
+                                                        text = GeoMath.formatDistance(dist),
+                                                        color = p.accentSilver,
+                                                        fontSize = 10.5.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            } else if (placeSearchAttempted) {
+                                Text(strings.routeSearchEmpty, color = p.textSecondary, fontSize = 11.5.sp)
                             }
                             if (activeNavRoute != null) {
                                 OutlinedButton(
@@ -655,28 +772,71 @@ fun ConvoyRadarMapSection(
                                         showRouteDialog = false
                                     },
                                     shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, p.dangerTactical)
+                                    border = BorderStroke(1.dp, p.dangerTactical),
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Text(strings.routeClearBtn, color = p.dangerTactical, fontSize = 11.5.sp)
                                 }
                             }
+                        } else {
+                            Text(
+                                text = strings.routeDialogHint,
+                                color = p.textSecondary,
+                                fontSize = 12.sp
+                            )
+                            OutlinedTextField(
+                                value = routeInputDraft,
+                                onValueChange = { routeInputDraft = it },
+                                placeholder = { Text("https://maps.app.goo.gl/...", fontSize = 12.sp) },
+                                singleLine = false,
+                                maxLines = 3,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        val clip = cm?.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty()
+                                        if (clip.isNotBlank()) routeInputDraft = clip
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text(strings.routePasteBtn, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                                if (activeNavRoute != null) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            onClearNavigationRoute()
+                                            showRouteDialog = false
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, p.dangerTactical)
+                                    ) {
+                                        Text(strings.routeClearBtn, color = p.dangerTactical, fontSize = 11.5.sp)
+                                    }
+                                }
+                            }
                         }
+
                         if (!navRouteError.isNullOrBlank()) {
                             Text(navRouteError, color = p.dangerTactical, fontSize = 11.5.sp)
                         }
                     }
                 },
                 confirmButton = {
-                    Button(
-                        onClick = {
-                            if (routeInputDraft.isNotBlank()) {
-                                onLoadNavigationRoute(routeInputDraft)
-                                showRouteDialog = false
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = p.liveTactical, contentColor = Color(0xFF0A0B0E))
-                    ) {
-                        Text(strings.routeStartBtn, fontWeight = FontWeight.Bold)
+                    if (routeDialogTab == 1) {
+                        Button(
+                            onClick = {
+                                if (routeInputDraft.isNotBlank()) {
+                                    onLoadNavigationRoute(routeInputDraft)
+                                    showRouteDialog = false
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = p.liveTactical, contentColor = Color(0xFF0A0B0E))
+                        ) {
+                            Text(strings.routeStartBtn, fontWeight = FontWeight.Bold)
+                        }
                     }
                 },
                 dismissButton = {

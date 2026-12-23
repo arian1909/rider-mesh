@@ -24,6 +24,7 @@ struct MeshPacket: Equatable {
     static let typeGpxChunk: UInt8 = 0x0B
     static let typeRiderStatus: UInt8 = 0x0C
     static let typeRouteSync: UInt8 = 0x0D
+    static let typeAudioBundle: UInt8 = 0x0E
 
     static let routeActionClear = 0
     static let routeActionSet = 1
@@ -33,7 +34,7 @@ struct MeshPacket: Equatable {
     static func priorityRank(_ type: UInt8) -> Int {
         switch type {
         case typeSosCrashAlert: return 0
-        case typeAudioOpus: return 1
+        case typeAudioOpus, typeAudioBundle: return 1
         case typeHazardWaypoint, typeQuickAlert, typeRouteSync: return 2
         case typeRiderStatus: return 3
         case typeMusicSyncCtrl: return 4
@@ -478,6 +479,36 @@ struct MeshPacket: Equatable {
             waypoints: wps,
             sourceUrl: sourceUrl
         )
+    }
+
+    static func encodeAudioBundlePayload(_ frames: [Data]) -> Data {
+        let clamped = Array(frames.filter { !$0.isEmpty && $0.count <= 255 }.prefix(4))
+        var out = Data()
+        out.append(UInt8(clamped.count))
+        for f in clamped {
+            out.append(UInt8(f.count))
+            out.append(f)
+        }
+        return out
+    }
+
+    static func decodeAudioBundlePayload(_ data: Data) -> [Data]? {
+        let b = [UInt8](data)
+        guard !b.isEmpty else { return nil }
+        let count = Int(b[0])
+        guard (1...4).contains(count) else { return nil }
+        var frames: [Data] = []
+        frames.reserveCapacity(count)
+        var offset = 1
+        for _ in 0..<count {
+            guard offset < b.count else { return nil }
+            let len = Int(b[offset])
+            offset += 1
+            guard len > 0, offset + len <= b.count else { return nil }
+            frames.append(Data(b[offset..<(offset + len)]))
+            offset += len
+        }
+        return frames
     }
 
     // MARK: - Big-Endian Helpers

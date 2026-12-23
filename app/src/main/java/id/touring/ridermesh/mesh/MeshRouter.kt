@@ -145,6 +145,35 @@ class MeshRouter(
         }
     }
 
+    @Volatile
+    var allowRelayAudioWhileLocalAlive: Boolean = false
+
+    @Synchronized
+    fun shouldSendVoiceViaRelay(nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (allowRelayAudioWhileLocalAlive) return true
+        if (endpointToNodeId.isEmpty()) return knownPeers.isNotEmpty()
+        return knownPeers.values.any { rec ->
+            val hasDirect = nodeIdToEndpoint.containsKey(rec.nodeId)
+            val localSilence = if (rec.lastLocalMeshSeenMs == 0L) Long.MAX_VALUE else (nowMs - rec.lastLocalMeshSeenMs)
+            !hasDirect && localSilence > PEER_OUT_OF_RANGE_TIMEOUT_MS
+        }
+    }
+
+    @Synchronized
+    fun originateBundledAudioFrames(baseSeqNum: Int, opusFrames: List<ByteArray>) {
+        if (opusFrames.isEmpty()) return
+        val packet = MeshPacket(
+            type = MeshPacket.TYPE_AUDIO_BUNDLE,
+            originNodeId = localNodeId,
+            seqNum = baseSeqNum and 0xFFFF,
+            hopCount = 1,
+            remainingTtl = 1,
+            payload = MeshPacket.encodeAudioBundlePayload(opusFrames)
+        )
+        markSeen(localNodeId, packet.type, packet.seqNum)
+        sendToInternetRelay(packet.encode())
+    }
+
     @Synchronized
     fun originateAudioFrame(seqNum: Int, opusBytes: ByteArray) {
         val targets = endpointToNodeId.keys.toSet()
@@ -335,10 +364,16 @@ class MeshRouter(
         if (packet.originNodeId == localNodeId) return
 
         val fromRelay = (fromEndpointId == INTERNET_RELAY_ENDPOINT_ID)
-        // Voice frames are strictly rejected if they ever arrive over an internet endpoint.
+        // Raw single-frame Opus stays strictly offline mesh.
         if (fromRelay && packet.type == MeshPacket.TYPE_AUDIO_OPUS) return
 
         val peer = getOrCreatePeer(packet.originNodeId, nowMs, fromRelay)
+        val localAliveBefore = nodeIdToEndpoint.containsKey(packet.originNodeId) ||
+            (peer.lastLocalMeshSeenMs > 0L && nowMs - peer.lastLocalMeshSeenMs <= PEER_OUT_OF_RANGE_TIMEOUT_MS)
+        // Anti-echo rule: reject relayed voice bundles when sender is currently alive on local offline mesh
+        if (fromRelay && packet.type == MeshPacket.TYPE_AUDIO_BUNDLE && localAliveBefore && !allowRelayAudioWhileLocalAlive) {
+            return
+        }
         val wasOutOfRange = peer.isOutOfRangeNotified
         if (fromRelay) {
             peer.lastInternetRelaySeenMs = nowMs
@@ -370,6 +405,18 @@ class MeshRouter(
                 peer.lastAudioPacketMs = nowMs
                 updateAudioLossWindow(peer, packet.seqNum, nowMs)
                 onRemoteAudioFrame(packet.originNodeId, packet.seqNum, packet.payload)
+            }
+
+            MeshPacket.TYPE_AUDIO_BUNDLE -> {
+                val frames = MeshPacket.decodeAudioBundlePayload(packet.payload) ?: return
+                if (!localAliveBefore) {
+                    peer.lastAudioPacketMs = nowMs
+                }
+                for (idx in frames.indices) {
+                    val frameSeq = (packet.seqNum + idx) and 0xFFFF
+                    onRemoteAudioFrame(packet.originNodeId, frameSeq, frames[idx])
+                }
+                return // Never re-flood relay audio bundles back onto local mesh or relay
             }
 
             MeshPacket.TYPE_HEARTBEAT -> {

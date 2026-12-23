@@ -68,6 +68,54 @@ struct HomeLobbyView: View {
                     // 3. Mic Permission / Ready Banner
                     readinessBanner
 
+                    // 3b. Connection Mode Switcher: Full Offline vs Hybrid Data
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text(s.modeSelectorTitle)
+                                .font(.caption2.bold())
+                                .foregroundColor(palette.textSecondary)
+                            Spacer()
+                            Text(viewModel.hybridRelayEnabled ? s.modeHybridBtn : s.modeOfflineBtn)
+                                .font(.system(size: 10.5, weight: .heavy))
+                                .foregroundColor(viewModel.hybridRelayEnabled ? palette.liveTactical : palette.accentSilver)
+                        }
+                        HStack(spacing: 3) {
+                            Button {
+                                viewModel.setHybridRelayEnabled(false)
+                            } label: {
+                                Text(s.modeOfflineBtn)
+                                    .font(.caption.bold())
+                                    .foregroundColor(!viewModel.hybridRelayEnabled ? palette.heroOnAccent : palette.textSecondary)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 8)
+                                    .background(!viewModel.hybridRelayEnabled ? palette.accentPrimary : Color.clear)
+                                    .cornerRadius(9)
+                            }
+                            Button {
+                                viewModel.setHybridRelayEnabled(true)
+                            } label: {
+                                Text(s.modeHybridBtn)
+                                    .font(.caption.bold())
+                                    .foregroundColor(viewModel.hybridRelayEnabled ? palette.heroOnAccent : palette.textSecondary)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 8)
+                                    .background(viewModel.hybridRelayEnabled ? palette.accentPrimary : Color.clear)
+                                    .cornerRadius(9)
+                            }
+                        }
+                        .padding(3)
+                        .background(palette.cardElevated)
+                        .cornerRadius(12)
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.cardBorder, lineWidth: 1))
+                        Text(viewModel.hybridRelayEnabled ? s.modeHybridDesc : s.modeOfflineDesc)
+                            .font(.system(size: 10.5))
+                            .foregroundColor(palette.textSecondary)
+                    }
+                    .padding(12)
+                    .background(palette.cardSurface)
+                    .cornerRadius(18)
+                    .overlay(RoundedRectangle(cornerRadius: 18).stroke(palette.cardBorder, lineWidth: 1))
+
                     // 4. Macho Silverstone Hero CTA
                     heroCreateConvoyCard
 

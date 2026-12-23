@@ -54,6 +54,7 @@ import id.touring.ridermesh.navigation.ConvoyRouteEngine
 import id.touring.ridermesh.navigation.GeoMath
 import id.touring.ridermesh.navigation.NavGeoPoint
 import id.touring.ridermesh.relay.EncryptedMqttRelayTransport
+import id.touring.ridermesh.relay.KonvoxWssRelayTransport
 import id.touring.ridermesh.safety.CrashCountdownUiState
 import id.touring.ridermesh.safety.CrashDetectionMonitor
 import id.touring.ridermesh.safety.HazardProximityEngine
@@ -93,6 +94,9 @@ data class RideSessionUiState(
     val hardwareMeshCapability: String = "Offline Mesh P2P",
     val transportStatus: String = "Ready",
     val isRelayConnected: Boolean = false,
+    val hybridRelayEnabled: Boolean = true,
+    val forceVoiceRelay4g: Boolean = false,
+    val relayStatusLabel: String = "RLY:OFF",
     val localGpsFix: LocalGpsFix? = null,
     val waypoints: List<ConvoyWaypoint> = emptyList(),
     val activeSosAlert: SosAlertEvent? = null,
@@ -140,6 +144,48 @@ class MeshIntercomService : Service() {
 
         @Volatile
         private var lastAppliedCaptainRouteKey: String = ""
+
+        fun setNavigationFromDestination(destLat: Double, destLon: Double, destName: String, language: AppLanguage) {
+            val convoy = _uiState.value.activeConvoy
+            if (convoy != null && !convoy.isCreator) {
+                notifyCaptainOnlyRouteError(language)
+                return
+            }
+            _uiState.update { it.copy(isResolvingNavRoute = true, navRouteError = null) }
+            navScope.launch {
+                val originFix = _uiState.value.localGpsFix
+                val built = routeEngine.buildRouteFromDestination(
+                    destLat = destLat,
+                    destLon = destLon,
+                    destName = destName.ifBlank { String.format("%.4f, %.4f", destLat, destLon) },
+                    waypoints = emptyList(),
+                    sourceUrl = "",
+                    originLat = originFix?.latitude,
+                    originLon = originFix?.longitude,
+                    language = language
+                )
+                val nowRev = maxOf(System.currentTimeMillis() / 1000L, ++captainRouteRevCounter)
+                captainRouteRevCounter = nowRev
+                activeCaptainRouteSync = MeshPacket.DecodedRouteSync(
+                    action = MeshPacket.ROUTE_ACTION_SET,
+                    routeRevision = nowRev,
+                    destLat = built.destination.latitude,
+                    destLon = built.destination.longitude,
+                    destName = built.destinationName,
+                    waypoints = emptyList(),
+                    sourceUrl = ""
+                )
+                _uiState.update {
+                    it.copy(
+                        activeNavRoute = built,
+                        isResolvingNavRoute = false,
+                        navRouteError = null
+                    )
+                }
+                instance?.broadcastCaptainRouteIfNeeded()
+                instance?.appendEventLog("[NAV] Route -> ${built.destinationName}")
+            }
+        }
 
         fun setNavigationFromMapsLink(rawInput: String, language: AppLanguage) {
             val trimmed = rawInput.trim()
@@ -325,6 +371,21 @@ class MeshIntercomService : Service() {
             instance?.applyCrashDetectionEnabled(enabled)
         }
 
+        fun updateHybridRelayEnabled(enabled: Boolean) {
+            _uiState.update {
+                it.copy(
+                    hybridRelayEnabled = enabled,
+                    relayStatusLabel = if (enabled) it.relayStatusLabel else "RLY:OFF"
+                )
+            }
+            instance?.applyHybridRelayEnabled(enabled)
+        }
+
+        fun updateForceVoiceRelay4g(enabled: Boolean) {
+            _uiState.update { it.copy(forceVoiceRelay4g = enabled) }
+            instance?.applyForceVoiceRelay4g(enabled)
+        }
+
         fun dismissQuickAlertBanner() {
             _uiState.update { it.copy(latestQuickAlert = null) }
         }
@@ -340,7 +401,11 @@ class MeshIntercomService : Service() {
     private lateinit var meshRouter: MeshRouter
     private lateinit var meshTransport: WifiDirectMeshTransport
     private lateinit var bleBridge: BleL2capBridge
+    private lateinit var wssRelay: KonvoxWssRelayTransport
     private lateinit var mqttRelay: EncryptedMqttRelayTransport
+    private val voiceBundleLock = Any()
+    private val pendingRelayVoiceFrames = ArrayList<ByteArray>(2)
+    private var pendingRelayVoiceBaseSeq: Int = 0
     private lateinit var locationEngine: ConvoyLocationEngine
     private lateinit var hazardEngine: HazardProximityEngine
     private lateinit var crashMonitor: CrashDetectionMonitor
@@ -379,6 +444,27 @@ class MeshIntercomService : Service() {
             initialLanguage = prefs.language,
             onEncodedVoiceFrame = { seq, opusBytes ->
                 meshRouter.originateAudioFrame(seq, opusBytes)
+                if (prefs.hybridRelayEnabled && wssRelay.isRelayConnected.value && meshRouter.shouldSendVoiceViaRelay()) {
+                    val pairToSend: Pair<Int, List<ByteArray>>? = synchronized(voiceBundleLock) {
+                        if (pendingRelayVoiceFrames.isEmpty()) {
+                            pendingRelayVoiceBaseSeq = seq
+                        }
+                        pendingRelayVoiceFrames.add(opusBytes.copyOf())
+                        if (pendingRelayVoiceFrames.size >= 2) {
+                            val batch = pendingRelayVoiceFrames.toList()
+                            val base = pendingRelayVoiceBaseSeq
+                            pendingRelayVoiceFrames.clear()
+                            base to batch
+                        } else {
+                            null
+                        }
+                    }
+                    if (pairToSend != null) {
+                        meshRouter.originateBundledAudioFrames(pairToSend.first, pairToSend.second)
+                    }
+                } else {
+                    synchronized(voiceBundleLock) { pendingRelayVoiceFrames.clear() }
+                }
             }
         ).apply {
             voiceAlertsEnabled = prefs.voiceAlertsEnabled
@@ -386,10 +472,18 @@ class MeshIntercomService : Service() {
 
         hazardEngine = HazardProximityEngine(localNodeId = prefs.nodeId)
 
+        wssRelay = KonvoxWssRelayTransport(
+            onRelayPacketReceived = { rawBytes ->
+                meshRouter.onPacketReceived(MeshRouter.INTERNET_RELAY_ENDPOINT_ID, rawBytes)
+            }
+        )
+
         mqttRelay = EncryptedMqttRelayTransport(
             localNodeId = prefs.nodeId,
             onRelayPacketReceived = { rawBytes ->
-                meshRouter.onPacketReceived(MeshRouter.INTERNET_RELAY_ENDPOINT_ID, rawBytes)
+                if (prefs.hybridRelayEnabled && !wssRelay.isRelayConnected.value) {
+                    meshRouter.onPacketReceived(MeshRouter.INTERNET_RELAY_ENDPOINT_ID, rawBytes)
+                }
             }
         )
 
@@ -433,7 +527,16 @@ class MeshIntercomService : Service() {
                 audioController.announceRiderCue(s.ttsRejoined(peer.displayName), risingTone = true)
             },
             sendToInternetRelay = { bytes ->
-                mqttRelay.sendPacketBytes(bytes)
+                if (prefs.hybridRelayEnabled) {
+                    if (wssRelay.isRelayConnected.value) {
+                        wssRelay.sendPacketBytes(bytes)
+                    } else {
+                        val isBundle = bytes.size >= MeshPacket.HEADER_BYTES && bytes[2] == MeshPacket.TYPE_AUDIO_BUNDLE
+                        if (!isBundle) {
+                            mqttRelay.sendPacketBytes(bytes)
+                        }
+                    }
+                }
             },
             onWaypointReceived = { wp ->
                 val active = hazardEngine.addOrUpdateWaypoint(wp)
@@ -651,9 +754,13 @@ class MeshIntercomService : Service() {
                 voiceAlertsEnabled = prefs.voiceAlertsEnabled,
                 twsButtonMuteEnabled = prefs.twsButtonMuteEnabled,
                 crashDetectionEnabled = prefs.crashDetectionEnabled,
+                hybridRelayEnabled = prefs.hybridRelayEnabled,
+                forceVoiceRelay4g = prefs.forceVoiceRelay4g,
+                relayStatusLabel = "RLY:OFF",
                 hardwareMeshCapability = meshTransport.hardwareMeshCapabilityLabel
             )
         }
+        meshRouter.allowRelayAudioWhileLocalAlive = prefs.forceVoiceRelay4g
 
         startCollectors()
     }
@@ -701,14 +808,22 @@ class MeshIntercomService : Service() {
         audioController.startFullDuplexSession()
         meshTransport.startConvoyMesh(config, prefs.riderName)
         bleBridge.startConvoyBridge(config, prefs.riderName)
-        mqttRelay.startRelay(config.convoyId, config.pinVerifier)
+        if (prefs.hybridRelayEnabled) {
+            wssRelay.startRelay(config.convoyId, config.pinVerifier)
+            mqttRelay.startRelay(config.convoyId, config.pinVerifier)
+        } else {
+            wssRelay.stopRelay()
+            mqttRelay.stopRelay()
+        }
         locationEngine.start()
         crashMonitor.start()
 
         val startMsg = if (prefs.language == AppLanguage.INDONESIAN) {
-            "[LIVE] KONVOX '${config.convoyName}' aktif (Suara Offline + Relay GPS)"
+            if (prefs.hybridRelayEnabled) "[LIVE] KONVOX '${config.convoyName}' aktif (Hybrid Mesh + Relay)"
+            else "[LIVE] KONVOX '${config.convoyName}' aktif (100% Full Offline Mesh)"
         } else {
-            "[LIVE] KONVOX '${config.convoyName}' active (Offline Voice + GPS Relay)"
+            if (prefs.hybridRelayEnabled) "[LIVE] KONVOX '${config.convoyName}' active (Hybrid Mesh + Relay)"
+            else "[LIVE] KONVOX '${config.convoyName}' active (100% Full Offline Mesh)"
         }
 
         _uiState.update {
@@ -752,8 +867,9 @@ class MeshIntercomService : Service() {
                     val st = audioController.opusEngine.snapshotStats()
                     val ur = audioController.getAudioTrackUnderruns()
                     val encMs = String.format(java.util.Locale.US, "%.1f", st.lastEncodeUs / 1000.0)
-                    val diag = "$bandLabel • RTT ${q.avgRttMs}ms • Loss ${q.maxAudioLossPct}% • Enc ${encMs}ms • Q${st.maxQueueDepth} • FEC${st.totalFecRecovered} • PLC${st.totalPlcFrames} • Drp${st.totalLateDropped} • UR$ur"
-                    _uiState.update { it.copy(voiceDiagSummary = diag) }
+                    val rlyTag = computeRelayStatusLabel()
+                    val diag = "$rlyTag • $bandLabel • RTT ${q.avgRttMs}ms • Loss ${q.maxAudioLossPct}% • Enc ${encMs}ms • Q${st.maxQueueDepth} • FEC${st.totalFecRecovered} • PLC${st.totalPlcFrames} • Drp${st.totalLateDropped} • UR$ur"
+                    _uiState.update { it.copy(voiceDiagSummary = diag, relayStatusLabel = rlyTag) }
                     val activePeers = peersSnapshot.count {
                         it.connectionState != PeerConnectionState.OUT_OF_RANGE_WAITING
                     }
@@ -818,9 +934,19 @@ class MeshIntercomService : Service() {
                 }
             }
             launch {
+                wssRelay.isRelayConnected.collect { wssUp ->
+                    updateRelayStateSnapshot()
+                    if (wssUp) {
+                        sendImmediateHeartbeat()
+                        broadcastCaptainRouteIfNeeded()
+                        _uiState.value.localGpsFix?.let { meshRouter.originateGpsFix(it) }
+                    }
+                }
+            }
+            launch {
                 mqttRelay.isRelayConnected.collect { connected ->
-                    _uiState.update { it.copy(isRelayConnected = connected) }
-                    if (connected) {
+                    updateRelayStateSnapshot()
+                    if (connected && !wssRelay.isRelayConnected.value) {
                         sendImmediateHeartbeat()
                         broadcastCaptainRouteIfNeeded()
                         _uiState.value.localGpsFix?.let { meshRouter.originateGpsFix(it) }
@@ -1010,6 +1136,48 @@ class MeshIntercomService : Service() {
     private fun applyCrashDetectionEnabled(enabled: Boolean) {
         prefs.crashDetectionEnabled = enabled
         crashMonitor.isEnabled = enabled
+    }
+
+    private fun computeRelayStatusLabel(): String = when {
+        !prefs.hybridRelayEnabled -> "RLY:OFF"
+        wssRelay.isRelayConnected.value -> "RLY:STB"
+        mqttRelay.isRelayConnected.value -> "RLY:MQTT"
+        else -> "RLY:OFF"
+    }
+
+    private fun updateRelayStateSnapshot() {
+        val tag = computeRelayStatusLabel()
+        val anyUp = prefs.hybridRelayEnabled && (wssRelay.isRelayConnected.value || mqttRelay.isRelayConnected.value)
+        _uiState.update {
+            it.copy(
+                isRelayConnected = anyUp,
+                hybridRelayEnabled = prefs.hybridRelayEnabled,
+                relayStatusLabel = tag
+            )
+        }
+    }
+
+    private fun applyHybridRelayEnabled(enabled: Boolean) {
+        prefs.hybridRelayEnabled = enabled
+        synchronized(voiceBundleLock) { pendingRelayVoiceFrames.clear() }
+        val convoy = _uiState.value.activeConvoy
+        if (_uiState.value.isRideActive && convoy != null) {
+            if (enabled) {
+                wssRelay.startRelay(convoy.convoyId, convoy.pinVerifier)
+                mqttRelay.startRelay(convoy.convoyId, convoy.pinVerifier)
+            } else {
+                wssRelay.stopRelay()
+                mqttRelay.stopRelay()
+            }
+        }
+        updateRelayStateSnapshot()
+        appendEventLog(if (enabled) "[MODE] Hybrid Data ON" else "[MODE] Full Offline Mesh")
+    }
+
+    private fun applyForceVoiceRelay4g(enabled: Boolean) {
+        prefs.forceVoiceRelay4g = enabled
+        meshRouter.allowRelayAudioWhileLocalAlive = enabled
+        synchronized(voiceBundleLock) { pendingRelayVoiceFrames.clear() }
     }
 
     private fun appendEventLog(message: String) {
@@ -1244,7 +1412,9 @@ class MeshIntercomService : Service() {
         heartbeatJob = null
         crashMonitor.stop()
         locationEngine.stop()
+        wssRelay.stopRelay()
         mqttRelay.stopRelay()
+        synchronized(voiceBundleLock) { pendingRelayVoiceFrames.clear() }
         bleBridge.stopConvoyBridge()
         meshTransport.stopConvoyMesh()
         meshRouter.clearAll()
@@ -1270,6 +1440,7 @@ class MeshIntercomService : Service() {
                 crashCountdown = CrashCountdownUiState(),
                 isMicMuted = false,
                 isRelayConnected = false,
+                relayStatusLabel = "RLY:OFF",
                 latestQuickAlert = null,
                 latestActionNotice = null
             )
@@ -1285,6 +1456,7 @@ class MeshIntercomService : Service() {
         uiSyncJob?.cancel()
         crashMonitor.destroy()
         locationEngine.stop()
+        wssRelay.destroy()
         mqttRelay.destroy()
         bleBridge.destroy()
         meshTransport.destroy()

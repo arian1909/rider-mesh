@@ -120,6 +120,23 @@ struct ActiveRideView: View {
                                     .background(palette.silverSoftBg)
                                     .cornerRadius(8)
                             }
+                            if viewModel.hybridRelayEnabled {
+                                let rlyColor: Color = {
+                                    switch viewModel.relayStatusLabel {
+                                    case "RLY:STB": return palette.liveTactical
+                                    case "RLY:MQTT": return palette.amberTactical
+                                    default: return palette.textSecondary
+                                    }
+                                }()
+                                Text("\(viewModel.relayStatusLabel) • \(s.modeHybridBtn)")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundColor(rlyColor)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 5)
+                                    .background(palette.cardElevated)
+                                    .cornerRadius(9)
+                            }
                             ForEach(viewModel.recentEvents.prefix(4), id: \.self) { rawEvent in
                                 let parsed = parseActivityLogEntry(rawEvent)
                                 let tint: Color = {
@@ -312,7 +329,53 @@ struct ActiveRideView: View {
                     .overlay(RoundedRectangle(cornerRadius: 9).stroke(palette.amberTactical.opacity(0.55), lineWidth: 1))
                 }
                 Spacer(minLength: 0)
+                if viewModel.hybridRelayEnabled {
+                    let rlyColor: Color = {
+                        switch viewModel.relayStatusLabel {
+                        case "RLY:STB": return palette.liveTactical
+                        case "RLY:MQTT": return palette.amberTactical
+                        default: return palette.textSecondary
+                        }
+                    }()
+                    Text(viewModel.relayStatusLabel)
+                        .font(.system(size: 10, weight: .heavy))
+                        .foregroundColor(rlyColor)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .background(palette.cardElevated)
+                        .cornerRadius(9)
+                        .overlay(RoundedRectangle(cornerRadius: 9).stroke(rlyColor.opacity(0.55), lineWidth: 1))
+                }
             }
+
+            HStack(spacing: 3) {
+                Button {
+                    viewModel.setHybridRelayEnabled(false)
+                } label: {
+                    Text(s.modeOfflineBtn)
+                        .font(.system(size: 11, weight: .heavy))
+                        .foregroundColor(!viewModel.hybridRelayEnabled ? palette.heroOnAccent : palette.textSecondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                        .background(!viewModel.hybridRelayEnabled ? palette.accentPrimary : Color.clear)
+                        .cornerRadius(8)
+                }
+                Button {
+                    viewModel.setHybridRelayEnabled(true)
+                } label: {
+                    Text(s.modeHybridBtn)
+                        .font(.system(size: 11, weight: .heavy))
+                        .foregroundColor(viewModel.hybridRelayEnabled ? palette.heroOnAccent : palette.textSecondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                        .background(viewModel.hybridRelayEnabled ? palette.accentPrimary : Color.clear)
+                        .cornerRadius(8)
+                }
+            }
+            .padding(3)
+            .background(palette.cardElevated)
+            .cornerRadius(11)
+            .overlay(RoundedRectangle(cornerRadius: 11).stroke(palette.cardBorder, lineWidth: 1))
         }
         .padding(14)
         .background(palette.cardSurface)
@@ -771,6 +834,14 @@ struct ActiveRideView: View {
                         VStack(alignment: .leading) {
                             Text(s.crashDetectionToggleTitle).font(.caption.bold()).foregroundColor(palette.textPrimary)
                             Text(s.crashDetectionToggleSub).font(.caption2).foregroundColor(palette.textSecondary)
+                        }
+                    }
+                    if viewModel.hybridRelayEnabled {
+                        Toggle(isOn: Binding(get: { viewModel.forceVoiceRelay4g }, set: { viewModel.setForceVoiceRelay4g($0) })) {
+                            VStack(alignment: .leading) {
+                                Text(s.voiceRelayToggleTitle).font(.caption.bold()).foregroundColor(palette.textPrimary)
+                                Text(s.voiceRelayToggleSub).font(.caption2).foregroundColor(palette.textSecondary)
+                            }
                         }
                     }
                 }

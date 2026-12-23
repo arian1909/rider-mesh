@@ -289,7 +289,23 @@ data class AppStrings(
     val routeByCaptainBadge: String,
     val routeCaptainOnlyHint: String,
     val ttsCaptainRouteSet: (String, String) -> String,
-    val ttsCaptainRouteCleared: (String) -> String
+    val ttsCaptainRouteCleared: (String) -> String,
+    // Place Search & Hybrid/Offline Mode
+    val routeTabSearch: String,
+    val routeTabLink: String,
+    val routeSearchPlaceholder: String,
+    val routeSearching: String,
+    val routeSearchEmpty: String,
+    val modeSelectorTitle: String,
+    val modeOfflineBtn: String,
+    val modeHybridBtn: String,
+    val modeOfflineDesc: String,
+    val modeHybridDesc: String,
+    val voiceRelayToggleTitle: String,
+    val voiceRelayToggleSub: String,
+    val relayStbLabel: String,
+    val relayMqttLabel: String,
+    val relayOffLabel: String
 )
 
 object StringsCatalog {
@@ -527,8 +543,8 @@ object StringsCatalog {
         ttsStatusUpdate = { sender, status -> "Info dari $sender, $status" },
         ttsPinFrom = { sender, label -> "$sender menandai $label di peta" },
         routeBtn = "Rute Maps",
-        routeDialogTitle = "Tempel Link Google Maps",
-        routeDialogHint = "Salin link Bagikan Rute dari Google Maps (maps.app.goo.gl / URL) lalu tempel di sini untuk navigasi di dalam KONVOX.",
+        routeDialogTitle = "Atur Tujuan Konvoi",
+        routeDialogHint = "Cari tempat langsung di peta atau tempel link Bagikan Rute dari Google Maps untuk navigasi di KONVOX.",
         routePasteBtn = "Tempel Clipboard",
         routeStartBtn = "Mulai Navigasi",
         routeClearBtn = "Hapus Rute",
@@ -540,7 +556,22 @@ object StringsCatalog {
         routeByCaptainBadge = "Rute Road Captain",
         routeCaptainOnlyHint = "Hanya Road Captain yang dapat mengatur rute rombongan",
         ttsCaptainRouteSet = { captain, dest -> "$captain menentukan rute konvoi menuju $dest" },
-        ttsCaptainRouteCleared = { captain -> "$captain menghapus rute konvoi" }
+        ttsCaptainRouteCleared = { captain -> "$captain menghapus rute konvoi" },
+        routeTabSearch = "Cari Tempat",
+        routeTabLink = "Link Maps",
+        routeSearchPlaceholder = "Cari cafe, SPBU, kota, wisata...",
+        routeSearching = "Mencari lokasi...",
+        routeSearchEmpty = "Tidak ada hasil ditemukan. Coba kata kunci lain.",
+        modeSelectorTitle = "Mode Koneksi",
+        modeOfflineBtn = "Full Offline",
+        modeHybridBtn = "Hybrid Data",
+        modeOfflineDesc = "100% Mesh lokal (Wi-Fi Direct / BLE) • 0 kuota internet",
+        modeHybridDesc = "Mesh lokal utama + Relay E2E STB / cadangan MQTT via paket data",
+        voiceRelayToggleTitle = "Suara via 4G (Uji Coba)",
+        voiceRelayToggleSub = "Kirim suara bundel lewat relay data meski teman masih dekat",
+        relayStbLabel = "RLY:STB",
+        relayMqttLabel = "RLY:MQTT",
+        relayOffLabel = "RLY:OFF"
     )
 
     val english = AppStrings(
@@ -777,8 +808,8 @@ object StringsCatalog {
         ttsStatusUpdate = { sender, status -> "Update from $sender, $status" },
         ttsPinFrom = { sender, label -> "$sender pinned $label on the map" },
         routeBtn = "Route",
-        routeDialogTitle = "Paste Google Maps Link",
-        routeDialogHint = "Copy a Share Route link from Google Maps (maps.app.goo.gl / URL) and paste it here to navigate inside KONVOX.",
+        routeDialogTitle = "Set Convoy Destination",
+        routeDialogHint = "Search a place directly or paste a Google Maps Share Route link to navigate inside KONVOX.",
         routePasteBtn = "Paste Clipboard",
         routeStartBtn = "Start Navigation",
         routeClearBtn = "Clear Route",
@@ -790,7 +821,22 @@ object StringsCatalog {
         routeByCaptainBadge = "Road Captain Route",
         routeCaptainOnlyHint = "Only the Road Captain can set the convoy route",
         ttsCaptainRouteSet = { captain, dest -> "$captain set the convoy route to $dest" },
-        ttsCaptainRouteCleared = { captain -> "$captain cleared the convoy route" }
+        ttsCaptainRouteCleared = { captain -> "$captain cleared the convoy route" },
+        routeTabSearch = "Search Place",
+        routeTabLink = "Maps Link",
+        routeSearchPlaceholder = "Search cafe, gas station, city...",
+        routeSearching = "Searching places...",
+        routeSearchEmpty = "No matching places found. Try another query.",
+        modeSelectorTitle = "Connection Mode",
+        modeOfflineBtn = "Full Offline",
+        modeHybridBtn = "Hybrid Data",
+        modeOfflineDesc = "100% local Mesh (Wi-Fi Direct / BLE) • Zero mobile data",
+        modeHybridDesc = "Local Mesh primary + E2E STB Relay / MQTT fallback over data",
+        voiceRelayToggleTitle = "Voice via 4G (Test)",
+        voiceRelayToggleSub = "Stream bundled voice over data relay even when peers are nearby",
+        relayStbLabel = "RLY:STB",
+        relayMqttLabel = "RLY:MQTT",
+        relayOffLabel = "RLY:OFF"
     )
 
     fun forLanguage(language: AppLanguage): AppStrings = when (language) {

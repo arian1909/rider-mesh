@@ -259,5 +259,35 @@ final class RiderMeshTests: XCTestCase {
         let routeSyncDecoded = MeshPacket.decodeRouteSyncPayload(MeshPacket.encodeRouteSyncPayload(routeSync))
         XCTAssertEqual(routeSyncDecoded?.destName, "Puncak Pass")
         XCTAssertEqual(routeSyncDecoded?.waypoints.count, 1)
+
+        // Verify Room Hex, Photon Place Search, TYPE_AUDIO_BUNDLE, and anti-echo rule
+        let roomHex = RelayCryptoBox.deriveRoomHex(convoyId: "K8P2", pinVerifier: "deadbeef")
+        XCTAssertEqual(roomHex.count, 24)
+        XCTAssertEqual(RelayCryptoBox.deriveTopic(convoyId: "K8P2", pinVerifier: "deadbeef"), "ridermesh/v2/\(roomHex)")
+
+        let photonJson = #"{"features":[{"geometry":{"coordinates":[107.6098,-6.7596]},"properties":{"name":"Tangkuban Perahu","city":"Lembang","state":"Jawa Barat"}}]}"#
+        let photonResults = ConvoyRouteParser.parsePhotonSearchJson(Data(photonJson.utf8), origin: NavGeoPoint(latitude: -6.9175, longitude: 107.6191))
+        XCTAssertEqual(photonResults.count, 1)
+        XCTAssertEqual(photonResults.first?.name, "Tangkuban Perahu")
+
+        let audioFrames = [Data([1, 2, 3, 4]), Data([5, 6, 7])]
+        let bundlePayload = MeshPacket.encodeAudioBundlePayload(audioFrames)
+        let decodedBundle = MeshPacket.decodeAudioBundlePayload(bundlePayload)
+        XCTAssertEqual(decodedBundle?.count, 2)
+
+        var deliveredCount = 0
+        let bundleRouter = MeshRouter(
+            rawLocalNodeId: "1111aaaa",
+            sendToDirectEndpoints: { _, _ in },
+            onRemoteAudioFrame: { _, _, _ in deliveredCount += 1 }
+        )
+        bundleRouter.onDirectEndpointConnected(endpointId: "wfd:b", peerNodeIdRaw: "2222bbbb", initialDisplayName: "Budi", nowMs: 1_000)
+        let b1 = MeshPacket(type: MeshPacket.typeAudioBundle, originNodeId: "2222bbbb", seqNum: 10, hopCount: 1, remainingTtl: 1, payload: bundlePayload).encode()
+        bundleRouter.onPacketReceived(fromEndpointId: MeshRouter.internetRelayEndpointId, rawBytes: b1, nowMs: 2_000)
+        XCTAssertEqual(deliveredCount, 0) // Anti-echo drops relayed audio while peer is locally alive
+        bundleRouter.allowRelayAudioWhileLocalAlive = true
+        let b2 = MeshPacket(type: MeshPacket.typeAudioBundle, originNodeId: "2222bbbb", seqNum: 12, hopCount: 1, remainingTtl: 1, payload: bundlePayload).encode()
+        bundleRouter.onPacketReceived(fromEndpointId: MeshRouter.internetRelayEndpointId, rawBytes: b2, nowMs: 3_000)
+        XCTAssertEqual(deliveredCount, 2)
     }
 }

@@ -66,6 +66,13 @@ data class NavProgressUpdate(
     val needsReroute: Boolean = false
 )
 
+data class PlaceSearchResult(
+    val name: String,
+    val subtitle: String,
+    val point: NavGeoPoint,
+    val distanceMeters: Double? = null
+)
+
 object ConvoyRouteParser {
 
     private val URL_REGEX = Regex("""https?://[^\s<>"']+""", RegexOption.IGNORE_CASE)
@@ -339,15 +346,75 @@ object ConvoyRouteParser {
 
     @Suppress("UNCHECKED_CAST")
     fun parseNominatimFirstResult(json: String): Pair<NavGeoPoint, String>? {
-        val arr = runCatching { MiniJson.parse(json) as? List<Any?> }.getOrNull() ?: return null
-        val obj = arr.firstOrNull() as? Map<String, Any?> ?: return null
-        val lat = (obj["lat"] as? String)?.toDoubleOrNull() ?: (obj["lat"] as? Number)?.toDouble() ?: return null
-        val lon = (obj["lon"] as? String)?.toDoubleOrNull() ?: (obj["lon"] as? Number)?.toDouble() ?: return null
-        if (!isValidCoord(lat, lon)) return null
-        val name = (obj["name"] as? String)?.takeIf { it.isNotBlank() }
-            ?: (obj["display_name"] as? String)?.substringBefore(',')?.trim()
-            ?: String.format("%.4f, %.4f", lat, lon)
-        return NavGeoPoint(lat, lon) to name
+        val list = parseNominatimSearchListJson(json, null)
+        val first = list.firstOrNull() ?: return null
+        return first.point to first.name
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    fun parsePhotonSearchJson(json: String, origin: NavGeoPoint? = null): List<PlaceSearchResult> {
+        val root = runCatching { MiniJson.parse(json) as? Map<String, Any?> }.getOrNull() ?: return emptyList()
+        val features = root["features"] as? List<Any?> ?: return emptyList()
+        val results = ArrayList<PlaceSearchResult>(6)
+        val seenKeys = HashSet<String>()
+        for (item in features) {
+            val feat = item as? Map<String, Any?> ?: continue
+            val geom = feat["geometry"] as? Map<String, Any?> ?: continue
+            val coords = geom["coordinates"] as? List<Any?> ?: continue
+            val lon = (coords.getOrNull(0) as? Number)?.toDouble() ?: continue
+            val lat = (coords.getOrNull(1) as? Number)?.toDouble() ?: continue
+            if (!isValidCoord(lat, lon)) continue
+
+            val props = feat["properties"] as? Map<String, Any?> ?: emptyMap()
+            val rawName = (props["name"] as? String)?.trim().orEmpty()
+            val street = (props["street"] as? String)?.trim().orEmpty()
+            val city = ((props["city"] as? String) ?: (props["county"] as? String) ?: (props["district"] as? String))?.trim().orEmpty()
+            val state = (props["state"] as? String)?.trim().orEmpty()
+            val country = (props["country"] as? String)?.trim().orEmpty()
+
+            val name = rawName.ifBlank { street.ifBlank { city.ifBlank { String.format("%.4f, %.4f", lat, lon) } } }
+            val subtitle = listOf(street, city, state, country)
+                .filter { it.isNotBlank() && !it.equals(name, ignoreCase = true) }
+                .distinct()
+                .take(3)
+                .joinToString(", ")
+
+            val key = "${name.lowercase()}|${(lat * 1000).toInt()}|${(lon * 1000).toInt()}"
+            if (!seenKeys.add(key)) continue
+            val pt = NavGeoPoint(lat, lon)
+            val dist = origin?.let { haversineMeters(it.latitude, it.longitude, lat, lon) }
+            results.add(PlaceSearchResult(name = name, subtitle = subtitle, point = pt, distanceMeters = dist))
+            if (results.size >= 6) break
+        }
+        return results
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    fun parseNominatimSearchListJson(json: String, origin: NavGeoPoint? = null): List<PlaceSearchResult> {
+        val arr = runCatching { MiniJson.parse(json) as? List<Any?> }.getOrNull() ?: return emptyList()
+        val results = ArrayList<PlaceSearchResult>(6)
+        val seenKeys = HashSet<String>()
+        for (item in arr) {
+            val obj = item as? Map<String, Any?> ?: continue
+            val lat = (obj["lat"] as? String)?.toDoubleOrNull() ?: (obj["lat"] as? Number)?.toDouble() ?: continue
+            val lon = (obj["lon"] as? String)?.toDoubleOrNull() ?: (obj["lon"] as? Number)?.toDouble() ?: continue
+            if (!isValidCoord(lat, lon)) continue
+
+            val display = (obj["display_name"] as? String).orEmpty()
+            val parts = display.split(',').map { it.trim() }.filter { it.isNotBlank() }
+            val name = (obj["name"] as? String)?.trim()?.takeIf { it.isNotBlank() }
+                ?: parts.firstOrNull()
+                ?: String.format("%.4f, %.4f", lat, lon)
+            val subtitle = parts.filter { !it.equals(name, ignoreCase = true) }.take(3).joinToString(", ")
+
+            val key = "${name.lowercase()}|${(lat * 1000).toInt()}|${(lon * 1000).toInt()}"
+            if (!seenKeys.add(key)) continue
+            val pt = NavGeoPoint(lat, lon)
+            val dist = origin?.let { haversineMeters(it.latitude, it.longitude, lat, lon) }
+            results.add(PlaceSearchResult(name = name, subtitle = subtitle, point = pt, distanceMeters = dist))
+            if (results.size >= 6) break
+        }
+        return results
     }
 
     fun formatManeuverInstruction(
@@ -770,6 +837,58 @@ class ConvoyRouteEngine {
             }
         }
         return current
+    }
+
+    suspend fun searchPlaces(
+        query: String,
+        origin: NavGeoPoint? = null
+    ): List<PlaceSearchResult> = withContext(Dispatchers.IO) {
+        val clean = query.trim()
+        if (clean.length < 2) return@withContext emptyList()
+        val photon = searchPhoton(clean, origin)
+        if (photon.isNotEmpty()) return@withContext photon
+        searchNominatimList(clean, origin)
+    }
+
+    private fun searchPhoton(query: String, origin: NavGeoPoint?): List<PlaceSearchResult> {
+        var conn: HttpURLConnection? = null
+        return try {
+            val encoded = URLEncoder.encode(query, "UTF-8")
+            val bias = if (origin != null) "&lat=${origin.latitude}&lon=${origin.longitude}" else ""
+            val url = URL("https://photon.komoot.io/api/?q=$encoded&limit=6$bias")
+            conn = (url.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 5000
+                readTimeout = 5000
+                setRequestProperty("User-Agent", "KONVOX-Touring-App/2.0 (offline-mesh)")
+            }
+            if (conn.responseCode != 200) return emptyList()
+            val body = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
+            ConvoyRouteParser.parsePhotonSearchJson(body, origin)
+        } catch (_: Exception) {
+            emptyList()
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private fun searchNominatimList(query: String, origin: NavGeoPoint?): List<PlaceSearchResult> {
+        var conn: HttpURLConnection? = null
+        return try {
+            val encoded = URLEncoder.encode(query, "UTF-8")
+            val url = URL("https://nominatim.openstreetmap.org/search?q=$encoded&format=json&limit=6&countrycodes=id")
+            conn = (url.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 6000
+                readTimeout = 6000
+                setRequestProperty("User-Agent", "KONVOX-Touring-App/2.0 (offline-mesh)")
+            }
+            if (conn.responseCode != 200) return emptyList()
+            val body = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
+            ConvoyRouteParser.parseNominatimSearchListJson(body, origin)
+        } catch (_: Exception) {
+            emptyList()
+        } finally {
+            conn?.disconnect()
+        }
     }
 
     private fun geocodeWithNominatim(query: String): Pair<NavGeoPoint, String>? {
