@@ -500,7 +500,10 @@ class MeshIntercomService : Service() {
                 }
             },
             onRemoteAudioFrame = { originNodeId, seq, opus ->
-                audioController.onIncomingPeerAudio(originNodeId, seq, opus)
+                audioController.onIncomingPeerAudio(originNodeId, seq, opus, fromRelay = false)
+            },
+            onRemoteAudioFrameEx = { originNodeId, seq, opus, fromRelay ->
+                audioController.onIncomingPeerAudio(originNodeId, seq, opus, fromRelay = fromRelay)
             },
             onQuickAlertReceived = { _, senderName, alertType ->
                 val s = currentStrings()

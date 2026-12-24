@@ -18,17 +18,25 @@ const DEFAULT_BIND_ADDR: &str = "127.0.0.1:19455";
 const MAX_ROOMS: usize = 64;
 const MAX_PEERS_PER_ROOM: usize = 24;
 const MAX_MSG_BYTES: usize = 2048;
-const MAX_MSGS_PER_SEC: u32 = 85;
-const SEND_QUEUE_CAP: usize = 32;
+const MAX_MSGS_PER_SEC: u32 = 120;
+const SEND_QUEUE_CAP: usize = 128;
+const LOG_THROTTLE_INTERVAL: Duration = Duration::from_secs(5);
 const PING_INTERVAL: Duration = Duration::from_secs(25);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(90);
 const MAX_HTTP_HEAD_BYTES: usize = 4096;
+
+#[derive(Clone)]
+struct PeerEntry {
+    tx: PeerTx,
+    dropped: Arc<AtomicU64>,
+    last_drop_log_ms: Arc<AtomicU64>,
+}
 
 type PeerTx = mpsc::Sender<Vec<u8>>;
 
 #[derive(Default)]
 struct RoomState {
-    peers: HashMap<u64, PeerTx>,
+    peers: HashMap<u64, PeerEntry>,
 }
 
 struct RelayState {
@@ -54,7 +62,7 @@ impl RelayState {
         }
     }
 
-    async fn join(&self, room_id: &str, tx: PeerTx) -> Result<u64, &'static str> {
+    async fn join(&self, room_id: &str, tx: PeerTx) -> Result<(u64, usize, Arc<AtomicU64>), &'static str> {
         let mut rooms = self.rooms.write().await;
         if !rooms.contains_key(room_id) && rooms.len() >= self.max_rooms {
             return Err("room limit reached");
@@ -64,18 +72,29 @@ impl RelayState {
             return Err("room full");
         }
         let peer_id = self.next_peer_id.fetch_add(1, Ordering::Relaxed);
-        room.peers.insert(peer_id, tx);
-        Ok(peer_id)
+        let dropped = Arc::new(AtomicU64::new(0));
+        room.peers.insert(
+            peer_id,
+            PeerEntry {
+                tx,
+                dropped: Arc::clone(&dropped),
+                last_drop_log_ms: Arc::new(AtomicU64::new(0)),
+            },
+        );
+        Ok((peer_id, room.peers.len(), dropped))
     }
 
-    async fn leave(&self, room_id: &str, peer_id: u64) {
+    async fn leave(&self, room_id: &str, peer_id: u64) -> usize {
         let mut rooms = self.rooms.write().await;
+        let mut remaining = 0;
         if let Some(room) = rooms.get_mut(room_id) {
             room.peers.remove(&peer_id);
+            remaining = room.peers.len();
             if room.peers.is_empty() {
                 rooms.remove(room_id);
             }
         }
+        remaining
     }
 
     async fn broadcast(&self, room_id: &str, sender_id: u64, payload: &[u8]) {
@@ -83,16 +102,26 @@ impl RelayState {
         let Some(room) = rooms.get(room_id) else {
             return;
         };
-        for (&peer_id, tx) in &room.peers {
+        let now_ms = self.started_at.elapsed().as_millis() as u64;
+        for (&peer_id, entry) in &room.peers {
             if peer_id == sender_id {
                 continue;
             }
-            match tx.try_send(payload.to_vec()) {
+            match entry.tx.try_send(payload.to_vec()) {
                 Ok(()) => {
                     self.forwarded_frames.fetch_add(1, Ordering::Relaxed);
                 }
                 Err(_) => {
                     self.dropped_frames.fetch_add(1, Ordering::Relaxed);
+                    let total_drop = entry.dropped.fetch_add(1, Ordering::Relaxed) + 1;
+                    let prev_log = entry.last_drop_log_ms.load(Ordering::Relaxed);
+                    if prev_log == 0 || now_ms.saturating_sub(prev_log) >= LOG_THROTTLE_INTERVAL.as_millis() as u64 {
+                        entry.last_drop_log_ms.store(now_ms, Ordering::Relaxed);
+                        let short_room = &room_id[..room_id.len().min(6)];
+                        eprintln!(
+                            "konvox-relay DROP room={short_room} from_peer={sender_id} to_peer={peer_id} peer_drops={total_drop} qcap={SEND_QUEUE_CAP}"
+                        );
+                    }
                 }
             }
         }
@@ -265,13 +294,15 @@ async fn handle_client(mut stream: TcpStream, state: Arc<RelayState>) {
     };
 
     let (tx, mut rx) = mpsc::channel::<Vec<u8>>(SEND_QUEUE_CAP);
-    let peer_id = match state.join(&room_id, tx).await {
-        Ok(id) => id,
+    let (peer_id, peer_count, peer_dropped) = match state.join(&room_id, tx).await {
+        Ok(v) => v,
         Err(reason) => {
             write_http_response(&mut stream, "503 Service Unavailable", "text/plain", reason).await;
             return;
         }
     };
+    let short_room = &room_id[..room_id.len().min(6)];
+    eprintln!("konvox-relay JOIN room={short_room} peer={peer_id} peers={peer_count}");
 
     let mut ws_config = WebSocketConfig::default();
     ws_config.max_message_size = Some(MAX_MSG_BYTES);
@@ -285,7 +316,8 @@ async fn handle_client(mut stream: TcpStream, state: Arc<RelayState>) {
 
     let ws_stream = match tokio_tungstenite::accept_async_with_config(prefix_stream, Some(ws_config)).await {
         Ok(ws) => ws,
-        Err(_) => {
+        Err(err) => {
+            eprintln!("konvox-relay HANDSHAKE_ERR room={short_room} peer={peer_id} err={err}");
             state.leave(&room_id, peer_id).await;
             return;
         }
@@ -295,7 +327,10 @@ async fn handle_client(mut stream: TcpStream, state: Arc<RelayState>) {
     let mut ping_timer = tokio::time::interval(PING_INTERVAL);
     ping_timer.tick().await; // skip immediate tick
     let mut last_rx = Instant::now();
+    let mut last_rl_log = Instant::now() - LOG_THROTTLE_INTERVAL;
     let mut limiter = RateLimiter::new(MAX_MSGS_PER_SEC);
+    let mut rx_count: u64 = 0;
+    let mut close_reason = "closed";
 
     loop {
         tokio::select! {
@@ -303,30 +338,52 @@ async fn handle_client(mut stream: TcpStream, state: Arc<RelayState>) {
                 match outbound {
                     Some(bytes) => {
                         if ws_sink.send(Message::Binary(bytes)).await.is_err() {
+                            close_reason = "write_err";
                             break;
                         }
                     }
-                    None => break,
+                    None => {
+                        close_reason = "queue_closed";
+                        break;
+                    }
                 }
             }
             incoming = ws_source.next() => {
                 match incoming {
                     Some(Ok(Message::Binary(data))) => {
                         last_rx = Instant::now();
-                        if !data.is_empty() && data.len() <= MAX_MSG_BYTES && limiter.allow() {
-                            state.broadcast(&room_id, peer_id, &data).await;
+                        if !data.is_empty() && data.len() <= MAX_MSG_BYTES {
+                            if limiter.allow() {
+                                rx_count += 1;
+                                state.broadcast(&room_id, peer_id, &data).await;
+                            } else if last_rl_log.elapsed() >= LOG_THROTTLE_INTERVAL {
+                                last_rl_log = Instant::now();
+                                eprintln!("konvox-relay RATELIMIT room={short_room} peer={peer_id} cap={MAX_MSGS_PER_SEC}/s");
+                            }
                         }
                     }
                     Some(Ok(Message::Ping(payload))) => {
                         last_rx = Instant::now();
                         if ws_sink.send(Message::Pong(payload)).await.is_err() {
+                            close_reason = "pong_err";
                             break;
                         }
                     }
                     Some(Ok(Message::Pong(_))) => {
                         last_rx = Instant::now();
                     }
-                    Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
+                    Some(Ok(Message::Close(_))) => {
+                        close_reason = "client_close";
+                        break;
+                    }
+                    Some(Err(_)) => {
+                        close_reason = "read_err";
+                        break;
+                    }
+                    None => {
+                        close_reason = "eof";
+                        break;
+                    }
                     Some(Ok(_)) => {
                         last_rx = Instant::now();
                     }
@@ -334,9 +391,11 @@ async fn handle_client(mut stream: TcpStream, state: Arc<RelayState>) {
             }
             _ = ping_timer.tick() => {
                 if last_rx.elapsed() >= IDLE_TIMEOUT {
+                    close_reason = "idle_timeout";
                     break;
                 }
                 if ws_sink.send(Message::Ping(Vec::new())).await.is_err() {
+                    close_reason = "ping_err";
                     break;
                 }
             }
@@ -344,7 +403,11 @@ async fn handle_client(mut stream: TcpStream, state: Arc<RelayState>) {
     }
 
     let _ = ws_sink.close().await;
-    state.leave(&room_id, peer_id).await;
+    let remaining = state.leave(&room_id, peer_id).await;
+    let total_drops = peer_dropped.load(Ordering::Relaxed);
+    eprintln!(
+        "konvox-relay LEAVE room={short_room} peer={peer_id} reason={close_reason} rx={rx_count} peer_drops={total_drops} peers={remaining}"
+    );
 }
 
 async fn run_server(listener: TcpListener, state: Arc<RelayState>) {

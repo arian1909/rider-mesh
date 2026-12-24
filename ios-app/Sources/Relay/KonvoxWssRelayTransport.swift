@@ -5,8 +5,8 @@ import Foundation
 /// Relays non-voice telemetry/routes/SOS and, when triggered by MeshRouter, bundled Opus audio (`0x0E`).
 final class KonvoxWssRelayTransport {
     static let defaultRelayHost = "konvox.yankers.my.id"
-    private static let audioBundleMaxAgeMs: Int64 = 180
-    private static let maxPendingAudioInFlight = 8
+    private static let audioBundleMaxAgeMs: Int64 = 350
+    private static let maxPendingAudioInFlight = 16
 
     @Published private(set) var isRelayConnected: Bool = false
 

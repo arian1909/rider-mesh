@@ -340,5 +340,19 @@ class MeshRouterTest {
         ).encode()
         router.onPacketReceived(MeshRouter.INTERNET_RELAY_ENDPOINT_ID, bundle3, 12_000L)
         assertEquals(4, deliveredAudio.size)
+
+        // Verify TYPE_AUDIO_BUNDLE updates loss metrics (dropping seq 106..107 before 108) and routes through audio dedup
+        val bundleWithGap = MeshPacket(
+            type = MeshPacket.TYPE_AUDIO_BUNDLE,
+            originNodeId = "2222bbbb",
+            seqNum = 108,
+            hopCount = 1,
+            remainingTtl = 1,
+            payload = encodedPayload
+        ).encode()
+        router.onPacketReceived(MeshRouter.INTERNET_RELAY_ENDPOINT_ID, bundleWithGap, 13_000L)
+        assertEquals(6, deliveredAudio.size)
+        val q = router.snapshotBandQuality(nowMs = 13_500L)
+        assertEquals(0, q.totalPeers) // peer is relay-only (not counted as Wi-Fi Direct band peer)
     }
 }

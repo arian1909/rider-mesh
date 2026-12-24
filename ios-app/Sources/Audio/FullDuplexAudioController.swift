@@ -161,8 +161,8 @@ final class FullDuplexAudioController: ObservableObject {
         opusEngine.clear()
     }
 
-    func onIncomingPeerAudio(peerNodeId: String, seqNum: Int, opusPayload: Data) {
-        opusEngine.pushIncomingFrame(peerNodeId: peerNodeId, seqNum: seqNum, opusPayload: opusPayload)
+    func onIncomingPeerAudio(peerNodeId: String, seqNum: Int, opusPayload: Data, fromRelay: Bool = false) {
+        opusEngine.pushIncomingFrame(peerNodeId: peerNodeId, seqNum: seqNum, opusPayload: opusPayload, fromRelay: fromRelay)
     }
 
     func playMuteToggleTone(muted: Bool) {

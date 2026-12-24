@@ -26,6 +26,7 @@ final class MeshRouter {
     private let onSosAlertReceived: (SosAlertEvent) -> Void
     private let onRiderStatusReceived: (RiderStatusBanner) -> Void
     private let onRouteSyncReceived: (String, String, MeshPacket.DecodedRouteSync) -> Void
+    private let onRemoteAudioFrameEx: ((String, Int, Data, Bool) -> Void)?
 
     private var endpointToNodeId: [String: String] = [:]
     private var nodeIdToEndpoint: [String: String] = [:]
@@ -95,7 +96,8 @@ final class MeshRouter {
         onWaypointReceived: @escaping (ConvoyWaypoint) -> Void = { _ in },
         onSosAlertReceived: @escaping (SosAlertEvent) -> Void = { _ in },
         onRiderStatusReceived: @escaping (RiderStatusBanner) -> Void = { _ in },
-        onRouteSyncReceived: @escaping (String, String, MeshPacket.DecodedRouteSync) -> Void = { _, _, _ in }
+        onRouteSyncReceived: @escaping (String, String, MeshPacket.DecodedRouteSync) -> Void = { _, _, _ in },
+        onRemoteAudioFrameEx: ((String, Int, Data, Bool) -> Void)? = nil
     ) {
         self.localNodeId = MeshPacket.normalizeNodeId(rawLocalNodeId)
         self.sendToDirectEndpoints = sendToDirectEndpoints
@@ -109,6 +111,7 @@ final class MeshRouter {
         self.onSosAlertReceived = onSosAlertReceived
         self.onRiderStatusReceived = onRiderStatusReceived
         self.onRouteSyncReceived = onRouteSyncReceived
+        self.onRemoteAudioFrameEx = onRemoteAudioFrameEx
     }
 
     func onDirectEndpointConnected(
@@ -408,7 +411,7 @@ final class MeshRouter {
 
         case MeshPacket.typeAudioBundle:
             if let frames = MeshPacket.decodeAudioBundlePayload(packet.payload) {
-                if !localAliveBefore {
+                if !localAliveBefore || allowRelayAudioWhileLocalAlive {
                     peer.lastAudioPacketMs = nowMs
                 }
                 for (idx, f) in frames.enumerated() {
@@ -417,7 +420,11 @@ final class MeshRouter {
             }
             lock.unlock()
             for (orig, s, f) in bundledAudioCallbacks {
-                onRemoteAudioFrame(orig, s, f)
+                if let ex = onRemoteAudioFrameEx {
+                    ex(orig, s, f, true)
+                } else {
+                    onRemoteAudioFrame(orig, s, f)
+                }
             }
             return
 
@@ -669,7 +676,7 @@ final class MeshRouter {
 
     private func markSeen(originNodeId: String, packetType: UInt8, seqNum: Int) -> Bool {
         let key = (Int(packetType) << 16) | (seqNum & 0xFFFF)
-        let isAudio = (packetType == MeshPacket.typeAudioOpus)
+        let isAudio = (packetType == MeshPacket.typeAudioOpus) || (packetType == MeshPacket.typeAudioBundle)
         let maxWindow = isAudio ? Self.dedupAudioWindowPerPeer : Self.dedupControlWindowPerPeer
         var set = (isAudio ? seenAudioSetsByOrigin[originNodeId] : seenControlSetsByOrigin[originNodeId]) ?? []
         if set.contains(key) { return false }

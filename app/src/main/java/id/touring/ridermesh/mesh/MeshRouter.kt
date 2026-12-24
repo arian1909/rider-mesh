@@ -28,7 +28,8 @@ class MeshRouter(
     private val onWaypointReceived: (ConvoyWaypoint) -> Unit = {},
     private val onSosAlertReceived: (SosAlertEvent) -> Unit = {},
     private val onRiderStatusReceived: (RiderStatusBanner) -> Unit = {},
-    private val onRouteSyncReceived: (originNodeId: String, senderName: String, routeSync: MeshPacket.DecodedRouteSync) -> Unit = { _, _, _ -> }
+    private val onRouteSyncReceived: (originNodeId: String, senderName: String, routeSync: MeshPacket.DecodedRouteSync) -> Unit = { _, _, _ -> },
+    private val onRemoteAudioFrameEx: ((originNodeId: String, seqNum: Int, opusBytes: ByteArray, fromRelay: Boolean) -> Unit)? = null
 ) {
     val localNodeId: String = MeshPacket.normalizeNodeId(rawLocalNodeId)
 
@@ -404,17 +405,28 @@ class MeshRouter(
             MeshPacket.TYPE_AUDIO_OPUS -> {
                 peer.lastAudioPacketMs = nowMs
                 updateAudioLossWindow(peer, packet.seqNum, nowMs)
-                onRemoteAudioFrame(packet.originNodeId, packet.seqNum, packet.payload)
+                if (onRemoteAudioFrameEx != null) {
+                    onRemoteAudioFrameEx.invoke(packet.originNodeId, packet.seqNum, packet.payload, false)
+                } else {
+                    onRemoteAudioFrame(packet.originNodeId, packet.seqNum, packet.payload)
+                }
             }
 
             MeshPacket.TYPE_AUDIO_BUNDLE -> {
                 val frames = MeshPacket.decodeAudioBundlePayload(packet.payload) ?: return
-                if (!localAliveBefore) {
+                if (!localAliveBefore || allowRelayAudioWhileLocalAlive) {
                     peer.lastAudioPacketMs = nowMs
                 }
                 for (idx in frames.indices) {
                     val frameSeq = (packet.seqNum + idx) and 0xFFFF
-                    onRemoteAudioFrame(packet.originNodeId, frameSeq, frames[idx])
+                    if (!localAliveBefore || allowRelayAudioWhileLocalAlive) {
+                        updateAudioLossWindow(peer, frameSeq, nowMs)
+                    }
+                    if (onRemoteAudioFrameEx != null) {
+                        onRemoteAudioFrameEx.invoke(packet.originNodeId, frameSeq, frames[idx], true)
+                    } else {
+                        onRemoteAudioFrame(packet.originNodeId, frameSeq, frames[idx])
+                    }
                 }
                 return // Never re-flood relay audio bundles back onto local mesh or relay
             }
@@ -733,7 +745,7 @@ class MeshRouter(
 
     private fun markSeen(originNodeId: String, packetType: Byte, seqNum: Int): Boolean {
         val key = ((packetType.toInt() and 0xFF) shl 16) or (seqNum and 0xFFFF)
-        val isAudio = packetType == MeshPacket.TYPE_AUDIO_OPUS
+        val isAudio = packetType == MeshPacket.TYPE_AUDIO_OPUS || packetType == MeshPacket.TYPE_AUDIO_BUNDLE
         val setsMap = if (isAudio) seenAudioSetsByOrigin else seenControlSetsByOrigin
         val dequesMap = if (isAudio) seenAudioPacketsByOrigin else seenControlPacketsByOrigin
         val maxWindow = if (isAudio) DEDUP_AUDIO_WINDOW_PER_PEER else DEDUP_CONTROL_WINDOW_PER_PEER

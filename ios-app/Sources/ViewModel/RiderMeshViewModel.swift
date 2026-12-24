@@ -222,7 +222,7 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
                 }
             },
             onRemoteAudioFrame: { [weak self] origin, seq, opus in
-                self?.audioController.onIncomingPeerAudio(peerNodeId: origin, seqNum: seq, opusPayload: opus)
+                self?.audioController.onIncomingPeerAudio(peerNodeId: origin, seqNum: seq, opusPayload: opus, fromRelay: false)
             },
             onQuickAlertReceived: { [weak self] _, senderName, alertType in
                 guard let self else { return }
@@ -368,6 +368,9 @@ final class RiderMeshViewModel: NSObject, ObservableObject, ASWebAuthenticationP
                         self.audioController.announceRiderCue(cue, risingTone: true)
                     }
                 }
+            },
+            onRemoteAudioFrameEx: { [weak self] origin, seq, opus, fromRelay in
+                self?.audioController.onIncomingPeerAudio(peerNodeId: origin, seqNum: seq, opusPayload: opus, fromRelay: fromRelay)
             }
         )
 

@@ -399,8 +399,8 @@ class FullDuplexAudioController(
         deviceRouter.stopCommunicationRouting()
     }
 
-    fun onIncomingPeerAudio(peerNodeId: String, seqNum: Int, opusPayload: ByteArray) {
-        opusEngine.pushIncomingFrame(peerNodeId, seqNum, opusPayload)
+    fun onIncomingPeerAudio(peerNodeId: String, seqNum: Int, opusPayload: ByteArray, fromRelay: Boolean = false) {
+        opusEngine.pushIncomingFrame(peerNodeId, seqNum, opusPayload, fromRelay)
     }
 
     fun announceRiderCue(spokenText: String, risingTone: Boolean = true, playEarcon: Boolean = true) {

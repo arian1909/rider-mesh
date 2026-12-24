@@ -36,9 +36,15 @@ class OpusCodecEngine(
         const val FRAME_SAMPLES = 320 // 20 ms
         private const val BITRATE_BPS = 28000
         private const val MAX_ENCODED_BYTES = 256
-        private const val MAX_JITTER_FRAMES = 12 // 240 ms hard ceiling
-        private const val MAX_PLC_FRAMES = 4 // 80 ms smooth concealment
+        private const val MAX_JITTER_FRAMES = 12 // 240 ms hard ceiling (local mesh)
+        private const val MAX_PLC_FRAMES = 4 // 80 ms smooth concealment (local mesh)
         private const val DRIFT_TRIM_THRESHOLD = 9 // >= 180 ms queued -> skip 1 frame gracefully
+        private const val RELAY_MIN_START_BUFFER_FRAMES = 6 // 120 ms warmup for 4G internet jitter
+        private const val RELAY_WARMUP_MAX_WAIT_MS = 135L
+        private const val RELAY_MAX_JITTER_FRAMES = 20 // 400 ms ceiling for cellular bursts
+        private const val RELAY_MAX_PLC_FRAMES = 6 // 120 ms smooth concealment over 4G
+        private const val RELAY_DRIFT_TRIM_THRESHOLD = 16 // >= 320 ms queued
+        private const val RELAY_PLC_WINDOW_MS = 240L
     }
 
     private val encoderLock = Any()
@@ -73,6 +79,7 @@ class OpusCodecEngine(
         var consecutivePlcFrames: Int = 0
         var lastPacketReceivedMs: Long = 0L
         var firstQueuedAtMs: Long = 0L
+        var isRelayStream: Boolean = false
     }
 
     private val peerStreams = ConcurrentHashMap<String, PeerDecoderStream>()
@@ -98,13 +105,21 @@ class OpusCodecEngine(
 
     private fun seqDiff16(a: Int, b: Int): Int = ((a - b) shl 16) shr 16
 
-    fun pushIncomingFrame(peerNodeId: String, seqNum: Int, opusPayload: ByteArray) {
+    fun pushIncomingFrame(
+        peerNodeId: String,
+        seqNum: Int,
+        opusPayload: ByteArray,
+        fromRelay: Boolean = false
+    ) {
         if (opusPayload.isEmpty()) return
         val stream = peerStreams.getOrPut(peerNodeId) { PeerDecoderStream() }
         synchronized(stream) {
             val now = System.currentTimeMillis()
             if (stream.queue.isEmpty()) {
                 stream.firstQueuedAtMs = now
+            }
+            if (stream.isRelayStream != fromRelay) {
+                stream.isRelayStream = fromRelay
             }
             stream.lastPacketReceivedMs = now
             totalRxFrames.incrementAndGet()
@@ -121,7 +136,8 @@ class OpusCodecEngine(
                 stream.queue.addAll(sorted)
             }
             // Enforce strict real-time cap: drop oldest frames if queue exceeds ceiling
-            while (stream.queue.size > MAX_JITTER_FRAMES) {
+            val maxJitter = if (stream.isRelayStream) RELAY_MAX_JITTER_FRAMES else MAX_JITTER_FRAMES
+            while (stream.queue.size > maxJitter) {
                 stream.queue.removeFirst()
                 totalLateDropped.incrementAndGet()
             }
@@ -159,7 +175,12 @@ class OpusCodecEngine(
                 }
 
                 // Trim clock-drift buildup gently before latency balloons
-                if (stream.queue.size >= DRIFT_TRIM_THRESHOLD) {
+                val driftTrim = if (stream.isRelayStream) RELAY_DRIFT_TRIM_THRESHOLD else DRIFT_TRIM_THRESHOLD
+                val targetStartFrames = if (stream.isRelayStream) maxOf(minStartBufferFrames, RELAY_MIN_START_BUFFER_FRAMES) else minStartBufferFrames
+                val maxWarmupMs = if (stream.isRelayStream) RELAY_WARMUP_MAX_WAIT_MS else 62L
+                val maxPlcFrames = if (stream.isRelayStream) RELAY_MAX_PLC_FRAMES else MAX_PLC_FRAMES
+                val plcWindowMs = if (stream.isRelayStream) RELAY_PLC_WINDOW_MS else 160L
+                if (stream.queue.size >= driftTrim) {
                     stream.queue.removeFirstOrNull()
                     totalLateDropped.incrementAndGet()
                 }
@@ -169,10 +190,10 @@ class OpusCodecEngine(
                 }
 
                 val peekFrame = stream.queue.firstOrNull()
-                val bufferingWarmup = minStartBufferFrames > 1 &&
+                val bufferingWarmup = targetStartFrames > 1 &&
                     stream.lastPlayedSeq == -1 &&
-                    stream.queue.size < minStartBufferFrames &&
-                    (now - stream.firstQueuedAtMs) < 62L
+                    stream.queue.size < targetStartFrames &&
+                    (now - stream.firstQueuedAtMs) < maxWarmupMs
 
                 if (peekFrame != null && !bufferingWarmup) {
                     val expectedNext = if (stream.lastPlayedSeq >= 0) (stream.lastPlayedSeq + 1) and 0xFFFF else peekFrame.seqNum
@@ -199,7 +220,7 @@ class OpusCodecEngine(
                             }
                         }
 
-                        seqGap in 2..3 && stream.consecutivePlcFrames < MAX_PLC_FRAMES -> {
+                        seqGap in 2..3 && stream.consecutivePlcFrames < maxPlcFrames -> {
                             // Bridge short burst loss smoothly with PLC and advance sequence so seqGap==1 can use FEC
                             try {
                                 stream.decoder.decode(null, 0, 0, stream.decodeScratch, 0, FRAME_SAMPLES, false)
@@ -234,8 +255,8 @@ class OpusCodecEngine(
                             }
                         }
                     }
-                } else if (!bufferingWarmup && stream.lastPlayedSeq >= 0 && stream.consecutivePlcFrames < MAX_PLC_FRAMES &&
-                    now - stream.lastPacketReceivedMs < 160L
+                } else if (!bufferingWarmup && stream.lastPlayedSeq >= 0 && stream.consecutivePlcFrames < maxPlcFrames &&
+                    now - stream.lastPacketReceivedMs < plcWindowMs
                 ) {
                     // Conceal short 20-80ms Wi-Fi/BLE jitter gaps smoothly and advance seq so late frames won't stutter
                     try {

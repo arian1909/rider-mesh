@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -181,8 +182,8 @@ class KonvoxWssRelayTransport(
     companion object {
         const val DEFAULT_RELAY_HOST = "konvox.yankers.my.id"
         const val DEFAULT_RELAY_PORT = 443
-        private const val MAX_TX_QUEUE = 32
-        private const val AUDIO_BUNDLE_MAX_AGE_MS = 180L
+        private const val MAX_TX_QUEUE = 64
+        private const val AUDIO_BUNDLE_MAX_AGE_MS = 350L
         private const val KEEPALIVE_PING_MS = 25_000L
     }
 
@@ -214,6 +215,7 @@ class KonvoxWssRelayTransport(
     private val writeLock = Any()
     private val txLock = Any()
     private val txQueue = ArrayDeque<QueuedFrame>()
+    private val txSignal = Channel<Unit>(Channel.CONFLATED)
 
     private var workerJob: Job? = null
     private var pingJob: Job? = null
@@ -264,11 +266,13 @@ class KonvoxWssRelayTransport(
             }
             txQueue.addLast(QueuedFrame(encrypted, isAudioBundle, nowMs))
         }
+        txSignal.trySend(Unit)
         return true
     }
 
     fun stopRelay() {
         running = false
+        txSignal.trySend(Unit)
         workerJob?.cancel()
         workerJob = null
         pingJob?.cancel()
@@ -399,7 +403,7 @@ class KonvoxWssRelayTransport(
                     if (txQueue.isEmpty()) null else txQueue.removeFirst()
                 }
                 if (item == null) {
-                    delay(8L)
+                    txSignal.receive()
                     continue
                 }
                 if (item.isAudioBundle && (System.currentTimeMillis() - item.enqueuedAtMs) > AUDIO_BUNDLE_MAX_AGE_MS) {
